@@ -1,0 +1,887 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Museum of Lost Freedoms — 2080</title>
+<style>
+  html,body{margin:0;height:100%;background:#000;overflow:hidden;font-family:"Segoe UI",Arial,sans-serif;color:#e8ecef}
+  #c{position:fixed;inset:0;width:100%;height:100%;display:block;cursor:crosshair}
+  .ov{position:fixed;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;z-index:10}
+  #start{background:radial-gradient(ellipse at 50% 40%,#12181d 0%,#040506 70%)}
+  #start h1{font-weight:300;letter-spacing:.42em;font-size:clamp(20px,3.2vw,44px);margin:.2em 0 .1em;text-indent:.42em}
+  #start .k{font-family:Consolas,monospace;letter-spacing:.3em;color:#35e0ff;font-size:13px}
+  #start .s{color:#8d98a1;letter-spacing:.2em;font-size:13px;margin-bottom:34px}
+  #start table{border-collapse:collapse;font-size:14px;color:#aeb8c0;margin-bottom:30px;text-align:left}
+  #start td{padding:4px 14px} #start td:first-child{font-family:Consolas,monospace;color:#fff;text-align:right}
+  button{background:none;border:1px solid #35e0ff;color:#35e0ff;font:600 14px Consolas,monospace;letter-spacing:.3em;padding:14px 34px;cursor:pointer}
+  button:hover{background:#35e0ff;color:#000}
+  #msg{color:#ff6b5e;font-family:Consolas,monospace;font-size:13px;margin-top:18px;max-width:640px;white-space:pre-wrap}
+  #end{background:#fff;color:#111;opacity:0;pointer-events:none;transition:opacity 1.6s}
+  #end.on{opacity:1;pointer-events:auto}
+  #end h2{font-weight:300;font-size:clamp(22px,3.4vw,46px);max-width:900px;line-height:1.35;margin:0 24px 18px}
+  #end p{color:#666;letter-spacing:.2em;font-size:13px;font-family:Consolas,monospace}
+  #end button{border-color:#111;color:#111;margin-top:26px} #end button:hover{background:#111;color:#fff}
+  #zone{position:fixed;left:28px;top:24px;font-family:Consolas,monospace;letter-spacing:.28em;font-size:13px;color:#fff;opacity:0;transition:opacity .8s;text-shadow:0 0 12px #000}
+  #cap{position:fixed;left:50%;bottom:34px;transform:translateX(-50%);width:min(760px,86vw);background:rgba(5,7,9,.72);border-left:3px solid #35e0ff;padding:12px 18px;opacity:0;transition:opacity .35s;backdrop-filter:blur(4px)}
+  #cap b{display:block;font:600 12px Consolas,monospace;letter-spacing:.22em;color:#35e0ff;margin-bottom:5px}
+  #cap span{font-size:15px;line-height:1.45;color:#e3e8ec}
+  #sub{position:fixed;left:50%;top:16%;transform:translateX(-50%);width:min(820px,88vw);text-align:center;font-size:21px;line-height:1.4;text-shadow:0 0 14px #000,0 0 4px #000;opacity:0;transition:opacity .5s}
+  #sub i{display:block;font:600 11px Consolas,monospace;letter-spacing:.3em;font-style:normal;margin-bottom:6px;opacity:.8}
+  #stat{position:fixed;right:14px;bottom:10px;font:11px Consolas,monospace;color:#6f7a83;letter-spacing:.08em}
+  #map{position:fixed;right:14px;top:14px;background:rgba(8,11,13,.78);border:1px solid #2a3238}
+  #hint{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);font:12px Consolas,monospace;letter-spacing:.25em;color:#fff;background:rgba(0,0,0,.6);padding:10px 16px;display:none}
+  #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px;border-radius:50%;background:rgba(255,255,255,.55);pointer-events:none}
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<div id="dot"></div>
+<div id="zone"></div>
+<div id="sub"></div>
+<div id="cap"><b></b><span></span></div>
+<canvas id="map" width="150" height="250"></canvas>
+<div id="stat"></div>
+<div id="hint">CLICK TO LOOK AROUND</div>
+<div id="start" class="ov">
+  <div class="k">A WALK-THROUGH EXHIBITION · YEAR 2080</div>
+  <h1>THE MUSEUM OF LOST FREEDOMS</h1>
+  <div class="s">PRESERVE THE PAST. PROTECT THE FUTURE.</div>
+  <table>
+    <tr><td>W A S D</td><td>walk</td></tr>
+    <tr><td>MOUSE</td><td>look around (or ← → arrow keys)</td></tr>
+    <tr><td>SHIFT</td><td>walk faster</td></tr>
+    <tr><td>1 – 6</td><td>jump to entrance / galleries 01–05</td></tr>
+    <tr><td>M · [ ]</td><td>map · ray-tracing quality</td></tr>
+  </table>
+  <button id="go">ENTER</button>
+  <div id="msg"></div>
+</div>
+<div id="end" class="ov">
+  <h2>“These were never privileges.<br>They were our rights.”</h2>
+  <p>YOU HAVE LEFT THE MUSEUM OF LOST FREEDOMS</p>
+  <button id="again">WALK AGAIN</button>
+</div>
+<script>
+'use strict';
+/* =====================================================================
+   SCENE DESCRIPTION  (x = right, y = up, z = forward; metres)
+   ===================================================================== */
+const boxes=[],groups=[],lights=[],obbs=[],spheres=[],caps=[],texReq=[];
+const CONC={type:1,alb:[.40,.40,.42],rough:1}, CONCD={type:1,alb:[.16,.16,.18],rough:1},
+      FLOOR={type:2,alb:[.085,.085,.095],rough:.13,f0:.07}, PED={alb:[.06,.06,.07],rough:.28,f0:.06},
+      GLASS={type:5}, GOLD={alb:[.75,.55,.18],rough:.3,f0:.7}, STEEL={alb:[.3,.3,.32],rough:.3,f0:.55};
+const PINK=[1,.12,.45],CYAN=[.1,.8,1],AMBER=[1,.5,.1],VIOLET=[.45,.3,1],WHITE=[1,1,1];
+const mul=(c,k)=>c.map(v=>v*k);
+function group(n){groups.push({name:n,start:boxes.length});}
+function B(x0,y0,z0,x1,y1,z1,m,o){
+  const b=Object.assign({type:0,alb:[.5,.5,.5],rough:1,em:[0,0,0],f0:0,tex:null,face:-1,mode:0,light:0,flick:0,solid:true},m||{},o||{});
+  b.mn=[Math.min(x0,x1),Math.min(y0,y1),Math.min(z0,z1)]; b.mx=[Math.max(x0,x1),Math.max(y0,y1),Math.max(z0,z1)];
+  boxes.push(b); return b;
+}
+function T(w,h,draw){const t={w:Math.round(w),h:Math.round(h),draw};texReq.push(t);return t;}
+const scr=(t,face,E=1.25,o)=>Object.assign({tex:t,face,mode:1,em:[E,E,E],alb:[.02,.02,.025],rough:.35,f0:.04},o||{});
+const prn=(t,face)=>({tex:t,face,mode:0,alb:[.8,.8,.8]});
+const dec=(t,face)=>Object.assign({},CONC,{tex:t,face,mode:2,em:[.22,.22,.22]});
+function Ldown(cx,H,cz,hx,hz,col){ // ceiling fixture + area light
+  B(cx-hx,H-.05,cz-hz,cx+hx,H,cz+hz,{em:col,light:1,alb:[0,0,0],solid:false});
+  lights.push({p:[cx,H-.06,cz],u:[hx,0,0],v:[0,0,hz],n:[0,-1,0],c:col});
+}
+function wallZ(xa,xb,z0,z1,h,doors,mat){ // wall running along z
+  let z=z0; for(const d of (doors||[])){ if(d.a>z)B(xa,0,z,xb,h,d.a,mat); if(d.top<h)B(xa,d.top,d.a,xb,h,d.b,mat); z=d.b; } if(z<z1)B(xa,0,z,xb,h,z1,mat);
+}
+function wallX(za,zb,x0,x1,h,doors,mat){ // wall running along x
+  let x=x0; for(const d of (doors||[])){ if(d.a>x)B(x,0,za,d.a,h,zb,mat); if(d.top<h)B(d.a,d.top,za,d.b,h,zb,mat); x=d.b; } if(x<x1)B(x,0,za,x1,h,zb,mat);
+}
+function cap(x,z,r,title,text){caps.push({x,z,r,title,text});}
+
+/* ---------- canvas drawing helpers for the texture atlas ---------- */
+const F='"Segoe UI",Arial,sans-serif',FM='Consolas,"Courier New",monospace',FS='Georgia,"Times New Roman",serif',FH='"Segoe Print","Ink Free","Comic Sans MS",cursive';
+function rng(s){return()=>{s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+function wrap(c,text,x,y,maxW,lh){
+  let line=''; for(const w of text.split(' ')){const t=line?line+' '+w:w; if(c.measureText(t).width>maxW&&line){c.fillText(line,x,y);y+=lh;line=w;}else line=t;}
+  if(line){c.fillText(line,x,y);y+=lh;} return y;
+}
+function sp(c,v){ if('letterSpacing' in c) c.letterSpacing=v+'px'; }
+function panel(c,w,h,o){ // dark information screen
+  c.fillStyle='#06080a';c.fillRect(0,0,w,h);
+  c.strokeStyle=o.ac;c.lineWidth=3;c.strokeRect(12,12,w-24,h-24);
+  c.fillStyle=o.ac;c.fillRect(44,46,80,6);
+  let y=98;c.font='600 21px '+FM;sp(c,4);c.fillText(o.kicker,44,y);sp(c,0);
+  y+=60;c.fillStyle='#ffffff';c.font='700 '+(o.ts||44)+'px '+F;y=wrap(c,o.title,44,y,w-88,(o.ts||44)*1.18);
+  y+=8;c.fillStyle='#cdd6dc';c.font=(o.bs||26)+'px '+F;
+  for(const p of o.body){y=wrap(c,p,44,y,w-88,(o.bs||26)*1.38)+12;}
+  if(o.foot){c.fillStyle=o.ac;c.font='19px '+FM;sp(c,2);c.fillText(o.foot,44,h-38);sp(c,0);}
+}
+function titleStrip(text,ac){return T(1400,130,(c,w,h)=>{
+  c.fillStyle='#050607';c.fillRect(0,0,w,h);c.fillStyle=ac;c.fillRect(0,h-8,w,8);
+  c.fillStyle='#fff';c.font='300 78px '+F;sp(c,14);c.textBaseline='middle';c.fillText(text,26,h/2-6);sp(c,0);c.textBaseline='alphabetic';});}
+function blade(num,word,ac){return T(280,160,(c,w,h)=>{
+  c.fillStyle='#050607';c.fillRect(0,0,w,h);c.fillStyle=ac;c.fillRect(0,0,w,7);
+  c.fillStyle=ac;c.font='700 74px '+FM;c.fillText(num,18,84);c.fillStyle='#fff';c.font='600 30px '+F;sp(c,5);c.fillText(word,20,134);sp(c,0);});}
+function eye(c,cx,cy,r,col,circuit){
+  c.save();c.strokeStyle=col;c.fillStyle=col;c.lineWidth=Math.max(2,r*.045);c.lineCap='round';
+  c.beginPath();c.moveTo(cx-r*1.9,cy);c.quadraticCurveTo(cx,cy-r*1.55,cx+r*1.9,cy);c.quadraticCurveTo(cx,cy+r*1.55,cx-r*1.9,cy);c.stroke();
+  c.beginPath();c.arc(cx,cy,r*.74,0,7);c.stroke();c.beginPath();c.arc(cx,cy,r*.5,0,7);c.stroke();
+  for(let i=0;i<24;i++){const a=i/24*6.283;c.beginPath();c.moveTo(cx+Math.cos(a)*r*.5,cy+Math.sin(a)*r*.5);c.lineTo(cx+Math.cos(a)*r*.72,cy+Math.sin(a)*r*.72);c.stroke();}
+  c.beginPath();c.arc(cx,cy,r*.26,0,7);c.fill();
+  if(circuit){c.lineWidth=Math.max(1.5,r*.03);const R=rng(7);
+    for(const s of[-1,1])for(let i=0;i<7;i++){const y0=cy+(i-3)*r*.2,len=r*(2.4+R()*3.4),jog=(i-3)*r*.26;
+      c.beginPath();c.moveTo(cx+s*r*(2.0-Math.abs(i-3)*.12),y0);c.lineTo(cx+s*r*2.5,y0);c.lineTo(cx+s*(r*2.5+Math.abs(jog)),y0+jog);c.lineTo(cx+s*(r*2.5+len),y0+jog);c.stroke();
+      c.beginPath();c.arc(cx+s*(r*2.5+len),y0+jog,r*.07,0,7);c.fill();}}
+  c.restore();
+}
+function portrait(c,w,h,i){
+  const bgs=[['#6e2718','#c9602c'],['#173d2e','#3f8f5f'],['#4b2259','#a0518f'],['#6b4d0d','#d9a521'],['#162f52','#3f7fbf']][i%5];
+  const g=c.createLinearGradient(0,0,0,h);g.addColorStop(0,bgs[1]);g.addColorStop(1,bgs[0]);c.fillStyle=g;c.fillRect(0,0,w,h);
+  const skin=['#3a2214','#5b371f','#6e4427','#4a2b18','#7a4c2b'][(i*3)%5],hair='#0d0a08';
+  const cloth=['#e3a814','#b3201d','#1f7a3a','#f2efe6','#1d3f8a'][(i*2+1)%5],cx=w/2,ph=h*.86,hy=ph*.42,hr=w*.19;
+  c.fillStyle=cloth;c.beginPath();c.ellipse(cx,ph*1.02,w*.44,ph*.3,0,0,7);c.fill();
+  const st=i%6;c.fillStyle=hair;
+  if(st===0){c.beginPath();c.arc(cx,hy-hr*.25,hr*1.75,0,7);c.fill();}
+  if(st===2||st===5){c.lineWidth=st===2?hr*.13:hr*.24;c.strokeStyle=hair;c.lineCap='round';for(let k=-3;k<=3;k++){if(Math.abs(k)<1)continue;c.beginPath();c.moveTo(cx+k*hr*.3,hy-hr*.8);c.quadraticCurveTo(cx+k*hr*.42,hy+hr,cx+k*hr*.4,hy+hr*(2.2+Math.abs(k)*.15));c.stroke();}}
+  c.fillStyle=skin;c.fillRect(cx-hr*.36,hy+hr*.8,hr*.72,hr*.95);
+  c.beginPath();c.ellipse(cx,hy,hr*.86,hr*1.1,0,0,7);c.fill();
+  c.fillStyle=hair;
+  if(st!==1){c.beginPath();c.ellipse(cx,hy-hr*.55,hr*.9,hr*.62,0,Math.PI,0);c.fill();}
+  if(st===1){c.fillStyle=cloth;c.beginPath();c.ellipse(cx,hy-hr*.72,hr*1.05,hr*.85,0,0,7);c.fill();c.fillStyle=bgs[0];c.beginPath();c.ellipse(cx+hr*.3,hy-hr*1.45,hr*.42,hr*.3,-.5,0,7);c.fill();
+    c.strokeStyle='rgba(0,0,0,.35)';c.lineWidth=3;for(let k=0;k<4;k++){c.beginPath();c.ellipse(cx,hy-hr*.72,hr*(1.0-k*.2),hr*.8,0,Math.PI*1.1,Math.PI*1.9);c.stroke();}}
+  if(st===3){for(let k=-2;k<=2;k++){c.beginPath();c.arc(cx+k*hr*.42,hy-hr*(1.12-Math.abs(k)*.12),hr*.22,0,7);c.fill();}}
+  if(st===4){c.beginPath();c.arc(cx,hy-hr*1.45,hr*.72,0,7);c.fill();}
+  c.fillStyle='#e7b93a';for(const s of[-1,1]){c.beginPath();c.arc(cx+s*hr*.9,hy+hr*.5,hr*.13,0,7);c.fill();}
+  c.fillStyle='#0b0b0b';c.fillRect(0,ph,w,h-ph);c.fillStyle='#000';c.fillRect(w*.1,ph+(h-ph)*.25,w*.62,(h-ph)*.36);
+  c.fillStyle='#8a8f93';c.font='600 11px '+FM;c.fillText('NAME REDACTED · ST.12',w*.1,h-7);
+  c.strokeStyle='#1a1410';c.lineWidth=10;c.strokeRect(5,5,w-10,h-10);
+}
+function kente(c,w,h,s){
+  const cols=['#e3a814','#1f7a3a','#b3201d','#111111','#1d3f8a','#e9c35a'],n=6,cw=w/n,ch=h/n;
+  for(let i=0;i<n;i++)for(let j=0;j<n;j++){c.fillStyle=cols[(i*5+j*3+s)%6];c.fillRect(i*cw,j*ch,cw+1,ch+1);
+    c.fillStyle=cols[(i*2+j*7+s+2)%6];
+    if((i+j+s)%3===0){for(let k=0;k<4;k++)c.fillRect(i*cw,j*ch+k*ch/4,cw,ch/9);}
+    else if((i+j+s)%3===1){c.beginPath();c.moveTo(i*cw,j*ch+ch);c.lineTo(i*cw+cw/2,j*ch);c.lineTo(i*cw+cw,j*ch+ch);c.fill();}
+    else{for(let k=0;k<3;k++)c.fillRect(i*cw+k*cw/3+cw/12,j*ch,cw/7,ch);}}
+}
+function scrawl(c,w,h,seed,names,colors,minS,maxS){
+  const R=rng(seed);c.textBaseline='middle';
+  for(let i=0;i<names.length;i++){const s=minS+R()*(maxS-minS);c.save();c.translate(40+R()*(w-260),30+R()*(h-60));c.rotate((R()-.5)*.35);
+    c.font=(R()<.5?'700 ':'')+s+'px '+FH;c.fillStyle=colors[Math.floor(R()*colors.length)];c.globalAlpha=.75+R()*.25;c.fillText(names[i],0,0);c.restore();}
+  c.globalAlpha=1;c.textBaseline='alphabetic';
+}
+const NAMES='Amara,Imani,Zora,Maya,Nia,Lucía,Mei,Aaliyah,Fatima,Sofia,Priya,Yuki,Ada,Rosa,Angela,Audre,Toni,Chloe,Hana,Leila,Ngozi,Tamika,Keisha,Ebony,Simone,Naomi,Grace,Ruth,Harriet,Ida,Ella,Nina,Lena,Vivian,Brooke,Paulette,Zainab,Marisol,Thandiwe,Ayasha,Noor,Elle,Camille,Destiny,Folake,Jia,Carmen,Wanjiru,Esperanza,Kalinda,Mira,Odette,Sade,Yara,Tiana,Winona,Abeni,Dalia,Ines,Joy'.split(',');
+
+/* =============================== ENTRANCE =============================== */
+group('entrance');
+B(-8.5,-.5,-.5,8.5,0,14.5,FLOOR); B(-8.5,8,-.5,8.5,8.5,14.5,CONCD);
+B(-8.5,0,-.5,8.5,8,0,CONC); B(-8.5,0,0,-8,8,14,CONC); B(8,0,0,8.5,8,14,CONC);
+wallX(14,14.5,-8.5,8.5,8,[{a:-2,b:2,top:4.5}],CONC);
+for(const x of[-6.2,6.2])for(const z of[3.2,8.2]) B(x-.45,0,z-.45,x+.45,8,z+.45,CONC);
+for(const x of[-7.75,7.75])for(const z of[5.7,11.5]) B(x-.25,0,z-.5,x+.25,8,z+.5,CONC);
+Ldown(0,8,4,2.6,.3,[3.6,4.4,5.6]); Ldown(0,8,10,2.6,.3,[3.6,4.4,5.6]);
+B(-5.5,4.8,13.95,5.5,7.6,14,scr(T(2200,560,(c,w,h)=>{
+  c.fillStyle='#04070a';c.fillRect(0,0,w,h);eye(c,w/2,150,92,'#39e2ff',true);
+  c.fillStyle='#fff';c.textAlign='center';c.font='300 104px '+F;sp(c,22);c.fillText('THE MUSEUM OF LOST FREEDOMS',w/2+11,400);
+  c.fillStyle='#39e2ff';c.font='400 40px '+FM;sp(c,14);c.fillText('PRESERVE THE PAST.  PROTECT THE FUTURE.',w/2+7,488);
+  c.font='600 34px '+FM;sp(c,8);c.textAlign='left';c.fillText('EST. 2080',40,70);c.textAlign='right';c.fillText('MINISTRY OF HERITAGE',w-40,70);c.textAlign='left';sp(c,0);
+}),5,1.5));
+B(-7.0,.8,13.95,-2.6,3.6,14,scr(T(1320,840,(c,w,h)=>panel(c,w,h,{ac:'#39e2ff',kicker:'ORIENTATION · READ BEFORE ENTERING',title:'The year is 2080.',ts:64,bs:30,
+  body:['The gender stereotypes, racial discrimination and technological abuse of the early twenty-first century were never dismantled. They were written into law.',
+        '— Women may not choose their own education or profession.','— A government AI assigns every citizen a social role.','— Personal privacy has been restricted.',
+        '— Cultural identities are suppressed in favour of one standardized identity.','— Citizens are classified by government-assigned identities.',
+        'This museum preserves what was taken.'],foot:'MINISTRY OF HERITAGE & COMPLIANCE'})),5,1.15));
+B(2.6,.8,13.95,7.0,3.6,14,scr(T(1320,840,(c,w,h)=>{panel(c,w,h,{ac:'#ff5a4d',kicker:'CITIZEN NOTICE',title:'You are being observed for your protection.',ts:54,bs:31,
+  body:['01   Remain on the marked path.','02   Do not touch the exhibits.','03   Do not speak the redacted names.','04   Gallery 05 is UNAUTHORIZED. Do not enter.','',
+        'Your visit has been logged.'],foot:'VISITOR ID  F-2291-0417  ·  STATUS: COMPLIANT'});eye(c,w-170,h-190,58,'#ff5a4d',false);}),5,1.15));
+cap(0,13,7.5,'MUSEUM ENTRANCE','The Museum of Lost Freedoms, est. 2080. An eye wired into a circuit watches from above the door: “Preserve the Past. Protect the Future.”');
+
+/* =============================== CORRIDOR =============================== */
+group('corridor');
+B(-2.5,-.5,14.5,2.5,0,44,FLOOR); B(-2.5,4.5,14.5,2.5,5,44,CONCD);
+const DOORS=[{a:19,b:22,top:3.2},{a:33,b:36,top:3.2}];
+wallZ(-2.5,-2,14.5,44,4.5,DOORS,CONC); wallZ(2,2.5,14.5,44,4.5,DOORS,CONC);
+for(const[za,zb]of[[14.5,19],[22,33],[36,44]])for(const s of[-1,1]) B(s*2,.04,za,s*1.95,.09,zb,{em:mul(CYAN,2.2),alb:[0,0,0],solid:false});
+Ldown(0,4.5,16.6,.5,.2,[9,10.5,12]); Ldown(0,4.5,27.5,.5,.2,[9,10.5,12]); Ldown(0,4.5,39.5,.5,.2,[9,10.5,12]);
+B(-2,3.32,18.6,-.72,4.05,18.64,scr(blade('01','ASPIRE','#ff4fa3'),5,1.6)); B(.72,3.32,18.6,2,4.05,18.64,scr(blade('02','PRIVACY','#35e0ff'),5,1.6));
+B(-2,3.32,32.6,-.72,4.05,32.64,scr(blade('03','BELONG','#ffb347'),5,1.6)); B(.72,3.32,32.6,2,4.05,32.64,scr(blade('04','IDENTITY','#a98bff'),5,1.6));
+B(-1.7,3.55,43.55,1.7,4.35,43.6,scr(T(680,160,(c,w,h)=>{c.fillStyle='#0a0303';c.fillRect(0,0,w,h);c.strokeStyle='#ff3b30';c.lineWidth=6;c.strokeRect(6,6,w-12,h-12);
+  c.fillStyle='#ff3b30';c.font='700 62px '+FM;sp(c,4);c.textAlign='center';c.fillText('05 — UNAUTHORIZED',w/2+2,104);c.textAlign='left';sp(c,0);}),5,2.2,{flick:1}));
+
+/* ======================= 01 · RIGHT TO ASPIRATION ======================= */
+group('room1');
+B(-15,-.5,14.5,-2.5,0,27.5,FLOOR); B(-15,4.5,14.5,-2.5,5,27.5,CONCD);
+B(-15,0,14.5,-14.5,4.5,27.5,CONC); B(-14.5,0,14.5,-2.5,4.5,15,CONC); B(-14.5,0,26,-2.5,4.5,27.5,CONC);
+B(-8.6,0,19.8,-7.4,1,21.2,PED); B(-8.55,1,19.85,-7.45,2,21.15,GLASS);
+B(-8.36,1,19.98,-8.3,1.72,21.02,{alb:[.1,.07,.04],rough:.5});
+B(-8.3,1.03,20,-8.285,1.7,21,prn(T(500,335,(c,w,h)=>{
+  c.fillStyle='#efe6cf';c.fillRect(0,0,w,h);c.strokeStyle='#8a6d2a';c.lineWidth=6;c.strokeRect(12,12,w-24,h-24);c.lineWidth=1.5;c.strokeRect(22,22,w-44,h-44);
+  c.fillStyle='#2a2216';c.textAlign='center';c.font='italic 20px '+FS;c.fillText('The Faculty of Law hereby confers upon',w/2,78);
+  c.fillStyle='#000';c.fillRect(w/2-120,96,240,26);c.fillStyle='#2a2216';c.font='700 46px '+FS;c.fillText('Juris Doctor',w/2,178);
+  c.font='italic 18px '+FS;c.fillText('with all rights and privileges thereto',w/2,214);c.font='16px '+FS;c.fillText('The last law degree a woman chose for herself.',w/2,262);
+  c.fillStyle='#b8902f';c.beginPath();c.arc(w-84,h-72,28,0,7);c.fill();c.textAlign='left';}),0));
+B(-7.78,1,20.22,-7.74,1.04,20.52,{alb:[1,.18,.55],em:[.35,.03,.16],rough:.25,f0:.08}); B(-7.78,1,20.52,-7.74,1.04,20.6,{alb:[.9,.75,.3],rough:.3,f0:.6});
+Ldown(-8,4.5,20.5,.28,.28,[62,55,50]);
+B(-14.5,3.55,17,-14.45,4.2,24,scr(titleStrip('01 — RIGHT TO ASPIRATION','#ff4fa3'),0,1.4));
+B(-14.5,.6,19.5,-14.43,3.3,21.5,prn(T(640,864,(c,w,h)=>{
+  c.fillStyle='#ece8dc';c.fillRect(0,0,w,h);c.fillStyle='#1b1b1b';c.font='700 30px '+FS;c.fillText('NATIONAL UNIVERSITY',40,70);c.font='18px '+FM;c.fillText('FACULTY OF LAW · ADMISSIONS 2080',40,100);c.fillRect(40,116,w-80,3);
+  c.font='700 24px '+F;c.fillText('APPLICATION FOR ADMISSION',40,166);c.font='20px '+FM;
+  const rows=[['APPLICANT','███████████'],['CITIZEN ID','F-2291-0417'],['ENTRANCE SCORE','179 / 180'],['REQUESTED PATH','LAW'],['APPEARANCE PROFILE','"DECORATIVE"'],['ASSIGNED PATH','AESTHETIC SERVICES']];
+  rows.forEach((r,i)=>{c.fillStyle='#666';c.fillText(r[0],40,226+i*58);c.fillStyle='#111';c.font='700 24px '+FM;c.fillText(r[1],40,254+i*58);c.font='20px '+FM;});
+  c.fillStyle='#333';c.font='italic 21px '+FS;wrap(c,'Reason: applicant profile is inconsistent with the intellectual track. Appeals are not accepted.',40,620,w-80,30);
+  c.save();c.translate(w/2+20,h*.5);c.rotate(-.3);c.strokeStyle='#c4161c';c.fillStyle='#c4161c';c.lineWidth=9;c.globalAlpha=.86;c.strokeRect(-235,-72,470,144);c.font='900 104px '+F;c.textAlign='center';c.fillText('REJECTED',0,38);c.restore();
+  c.fillStyle='#777';c.font='15px '+FM;c.fillText('DECISION ISSUED BY CIVIC AI · NO HUMAN REVIEW',40,h-40);}),0));
+B(-14.5,1,15.8,-14.46,2.9,18.6,scr(T(840,570,(c,w,h)=>panel(c,w,h,{ac:'#ff4fa3',kicker:'CONNECTED TEXT',title:'Legally Blonde (2001)',
+  body:['Elle Woods is judged before she speaks: blonde, feminine, dressed in pink, and therefore “not serious.” The film exposes the stereotype that a woman may have beauty or intelligence, but never both, and lets Elle disprove it at Harvard Law without giving up who she is.',
+        'In 2080 the stereotype is no longer an opinion. It is an algorithm.'],foot:'FILM · DIR. ROBERT LUKETIC'})),0));
+B(-14.5,1,22.4,-14.46,2.9,25.2,scr(T(840,570,(c,w,h)=>panel(c,w,h,{ac:'#ff5a4d',kicker:'STATE DIRECTIVE 14-A',title:'Education is assigned.',
+  body:['Educational and professional paths are allocated by the Civic AI according to gender category and appearance profile.',
+        'Ambition outside the assigned path is recorded as non-compliance.','The objects in this gallery belonged to the last women who chose for themselves.'],foot:'APPEALS ARE NOT ACCEPTED'})),0));
+Ldown(-13.55,4.5,20.5,.14,4.2,[11,7.5,9.5]);
+B(-14.5,.03,15,-14.44,.1,26,{em:mul(PINK,3),alb:[0,0,0],solid:false});
+B(-11.5,1.3,15,-5.5,3,15.04,scr(T(1080,306,(c,w,h)=>{c.fillStyle='#070507';c.fillRect(0,0,w,h);c.fillStyle='#ff4fa3';c.font='italic 700 120px '+FS;c.fillText('“What, like it’s hard?”',34,150);
+  c.fillStyle='#cfd6db';c.font='24px '+FM;sp(c,4);c.fillText('— ELLE WOODS, ON GETTING INTO HARVARD LAW · LEGALLY BLONDE (2001)',40,236);sp(c,0);}),4,1.2));
+B(-9.4,1.3,25.96,-7.6,3.1,26,scr(T(400,400,(c,w,h)=>{c.fillStyle='#060607';c.fillRect(0,0,w,h);c.strokeStyle='#fff';c.lineWidth=5;c.beginPath();c.arc(200,180,150,0,7);c.stroke();
+  for(let i=0;i<12;i++){const a=i/12*6.283;c.lineWidth=i%3?3:7;c.beginPath();c.moveTo(200+Math.cos(a)*128,180+Math.sin(a)*128);c.lineTo(200+Math.cos(a)*146,180+Math.sin(a)*146);c.stroke();}
+  c.lineWidth=8;c.beginPath();c.moveTo(200,180);c.lineTo(200,70);c.stroke();c.lineWidth=10;c.beginPath();c.moveTo(200,180);c.lineTo(182,108);c.stroke();
+  c.fillStyle='#ff4fa3';c.font='600 21px '+FM;c.textAlign='center';c.fillText('ASPIRATION WINDOW: CLOSED',200,378);c.textAlign='left';}),5,1.1));
+cap(-8,20.5,3.2,'LAW DEGREE & PINK PEN','A Juris Doctor diploma and the pink pen that signed it, sealed under glass. Catalogued by the State as “evidence of unassigned ambition.”');
+cap(-14.2,20.5,4.2,'REJECTED UNIVERSITY APPLICATION','Score: 179 / 180. Requested path: Law. Assigned path: Aesthetic Services. The algorithm read her appearance, not her mind.');
+cap(-14.2,17.2,3,'CONNECTED TEXT — LEGALLY BLONDE','The film challenges the assumption that a woman has beauty or intelligence, never both.');
+
+/* ========================= 02 · RIGHT TO PRIVACY ========================= */
+group('room2');
+B(2.5,-.5,14.5,15,0,27.5,FLOOR); B(2.5,4.5,14.5,15,5,27.5,CONCD);
+B(14.5,0,14.5,15,4.5,27.5,CONC); B(2.5,0,14.5,14.5,4.5,15,CONC); B(2.5,0,26,14.5,4.5,27.5,CONC);
+B(14.45,3.55,17,14.5,4.2,24,scr(titleStrip('02 — RIGHT TO PRIVACY','#35e0ff'),1,1.4));
+B(14.43,.4,19.3,14.5,3.4,21.7,prn(T(768,960,(c,w,h)=>{
+  c.fillStyle='#d9d3c3';c.fillRect(0,0,w,h);c.fillStyle='#111';c.textAlign='center';c.font='900 70px '+FS;c.fillText('THE DAILY CITIZEN',w/2,84);
+  c.fillRect(30,100,w-60,4);c.font='15px '+FM;c.fillText('STATE EDITION  ·  MONDAY 4 MARCH 2080  ·  PRICE: YOUR DATA',w/2,124);c.fillRect(30,134,w-60,2);c.textAlign='left';
+  c.font='900 88px '+FS;let y=wrap(c,'SHE IS ALWAYS VISIBLE',30,224,w-60,86);
+  c.font='italic 29px '+FS;c.fillStyle='#222';y=wrap(c,'AI systems now monitor, predict and correct the private lives of women',30,y-18,w-60,36)+6;
+  c.fillStyle='#14181b';c.fillRect(30,y,430,290);eye(c,245,y+145,62,'#9fb6bf',true);c.fillStyle='#444';c.font='14px '+FM;c.fillText('Devices that watch their owners. (State image)',30,y+312);
+  const R=rng(3);c.fillStyle='#555';for(let col=0;col<2;col++)for(let i=0;i<34;i++){const yy=(col?y+340:y+8)+i*17;if(yy>h-50)break;const x0=col?30:480,ww=col?430:258;if(!col||true)c.fillRect(col?x0:x0,yy,ww*(.82+R()*.18),5);}
+  c.fillStyle='#d9d3c3';c.fillRect(478,y+120,262,128);c.fillStyle='#111';c.font='italic 700 30px '+FS;wrap(c,'“Her phone knew before she did.”',484,y+158,250,36);
+  c.fillStyle='#111';c.font='700 26px '+FS;c.fillText('Diaries to be registered by June',478,h-66);c.fillRect(30,h-40,w-60,2);}),1));
+B(14.46,1,22.4,14.5,2.9,25.2,scr(T(840,570,(c,w,h)=>panel(c,w,h,{ac:'#35e0ff',kicker:'CONNECTED TEXT',title:'Newspaper report: women, AI and surveillance',ts:38,
+  body:['The report describes how AI and everyday technology are turned against women: locations tracked, photographs harvested, images manipulated, devices that watch their owners.',
+        'What begins as convenience becomes control. In 2080 privacy is not violated in secret. It has been cancelled by policy.'],foot:'NEWS MEDIA · NON-FICTION'})),1));
+B(14.46,1,15.8,14.5,2.9,18.6,scr(T(840,570,(c,w,h)=>panel(c,w,h,{ac:'#35e0ff',kicker:'LIVE FEED · CITIZEN F-2291-0417',title:'Data collected today',bs:29,
+  body:['Locations logged ............ 1,204','Messages scanned ............ 386','Faces matched ............... 57','Heart-rate anomalies ........ 3','Diary entries read .......... ALL','Private thoughts ............ PENDING'],foot:'NOTHING TO HIDE · NOTHING TO FEAR'})),1));
+B(4.5,3.05,15,12.5,3.75,15.04,scr(T(1440,126,(c,w,h)=>{c.fillStyle='#030607';c.fillRect(0,0,w,h);c.fillStyle='#35e0ff';c.font='700 74px '+FM;sp(c,10);c.fillText('ID  F-2291-0417  ·  ID  F-2291-0417',20,90);sp(c,0);}),4,1.5));
+for(const x of[5.5,8.5,11.5]){B(x-.5,0,16.2,x+.5,1,17.2,PED);B(x-.46,1,16.24,x+.46,1.95,17.16,GLASS);}
+B(5.34,1.04,16.66,5.66,1.7,16.7,{alb:[.02,.02,.02],rough:.2,f0:.1}); B(5.36,1.06,16.7,5.64,1.68,16.705,scr(T(260,576,(c,w,h)=>{
+  c.fillStyle='#02070a';c.fillRect(0,0,w,h);c.fillStyle='#fff';c.font='300 64px '+F;c.textAlign='center';c.fillText('02:14',w/2,96);c.font='15px '+F;c.fillText('47 new alerts',w/2,124);c.textAlign='left';
+  [['LOCATION','Shared with: STATE'],['CAMERA','Active. Recording.'],['MICROPHONE','Listening.'],['DIARY','Opened remotely at 02:14'],['PHOTOS','212 copied to archive']].forEach((n,i)=>{const y=156+i*82;c.fillStyle='rgba(53,224,255,.2)';c.fillRect(14,y,w-28,70);c.fillStyle='#35e0ff';c.font='700 15px '+FM;c.fillText(n[0],24,y+26);c.fillStyle='#fff';c.font='16px '+F;c.fillText(n[1],24,y+52);});}),4,1.8));
+B(8.47,1,16.67,8.53,1.3,16.73,STEEL); spheres.push({c:[8.5,1.46,16.7],r:.17,alb:[.75,.74,.72],rough:.1,em:[0,0,0],f0:.08});
+B(11.2,1,16.48,11.8,1.12,16.96,{alb:[.3,.05,.07],rough:.5,f0:.04}); B(11.46,1,16.47,11.54,1.126,16.97,GOLD); B(11.43,1.03,16.96,11.57,1.11,17,GOLD);
+Ldown(8.5,4.5,16.7,3.5,.1,[16,22,25]);
+B(5,1,25.96,12,3.4,26,scr(T(1400,480,(c,w,h)=>{c.fillStyle='#020405';c.fillRect(0,0,w,h);const R=rng(11),lab=['HOME · BEDROOM','TRANSIT','WORKPLACE','CLINIC','HOME · KITCHEN','STREET 14','CLASSROOM','MARKET'];
+  for(let i=0;i<8;i++){const x=14+(i%4)*347,y=12+Math.floor(i/4)*236;c.fillStyle='#07171c';c.fillRect(x,y,332,222);
+    c.fillStyle='#16424d';c.beginPath();c.arc(x+110+R()*110,y+92,26,0,7);c.fill();c.fillRect(x+70+R()*120,y+118,84,104);
+    c.strokeStyle='#35e0ff';c.lineWidth=2;c.strokeRect(x+90+R()*70,y+50,96,96);c.fillStyle='#35e0ff';c.font='14px '+FM;c.fillText('CAM 0'+(i+1)+' · '+lab[i],x+10,y+22);c.fillStyle='#ff5a4d';c.fillText('● TRACKING',x+228,y+212);}}),5,1.3));
+Ldown(13.55,4.5,20.5,.14,4.2,[7.5,10.5,11.5]);
+B(14.44,.03,15,14.5,.1,26,{em:mul(CYAN,2.6),alb:[0,0,0],solid:false});
+cap(14.2,20.5,4.2,'THE DAILY CITIZEN — 4 MARCH 2080','“She is always visible.” A front page reporting that AI systems now monitor, predict and correct the private lives of women.');
+cap(5.5,16.7,2.3,'SMARTPHONE','Location shared with the State. Camera active. 47 alerts since midnight. The device was never hers alone.');
+cap(8.5,16.7,2.3,'ARTIFICIAL EYE','A State optical implant. It records everything its wearer sees, and everything that sees her.');
+cap(11.5,16.7,2.3,'LOCKED PERSONAL DIARY','The lock is intact. The contents were read anyway: “Diary opened remotely at 02:14.”');
+cap(8.5,25.6,3,'IDENTIFICATION NUMBER F-2291-0417','Every camera feed in this wall is searching for the same number.');
+
+/* ========================= 03 · RIGHT TO BELONG ========================= */
+group('room3');
+B(-15,-.5,27.5,-2.5,0,40.5,FLOOR); B(-15,4.5,27.5,-2.5,5,40.5,CONCD);
+B(-15,0,27.5,-14.5,4.5,40.5,CONC); B(-14.5,0,27.5,-2.5,4.5,29,CONC); B(-14.5,0,40,-2.5,4.5,40.5,CONC);
+B(-14.5,3.6,31,-14.45,4.25,38,scr(titleStrip('03 — RIGHT TO BELONG','#ffb347'),0,1.4));
+for(let i=0;i<10;i++){const z0=31.05+(i%5)*1.45,y0=i<5?2.05:.55;B(-14.5,y0,z0,-14.42,y0+1.35,z0+1.1,prn(T(240,295,(c,w,h)=>portrait(c,w,h,i)),0));}
+B(-6.1,0,37,-4.7,.3,38.4,PED); B(-9.6,0,34.1,-7.6,.45,34.9,PED);
+const K1=T(256,256,(c,w,h)=>kente(c,w,h,0)),K2=T(256,256,(c,w,h)=>kente(c,w,h,3));
+B(-5.76,.3,37.34,-5.04,1.2,38.06,{tex:K1,face:6,mode:0,alb:[.8,.6,.1]}); B(-5.66,1.2,37.44,-5.14,1.78,37.96,{tex:K2,face:6,mode:0,alb:[.7,.15,.1]});
+B(-5.47,1.78,37.63,-5.33,1.9,37.77,{alb:[.07,.05,.04],rough:.4,f0:.04}); spheres.push({c:[-5.4,2.04,37.7],r:.17,alb:[.07,.05,.04],rough:.35,em:[0,0,0],f0:.05});
+B(-5.6,2.1,37.5,-5.2,2.36,37.9,{tex:K1,face:6,mode:0,alb:[.8,.6,.1]});
+Ldown(-4.6,4.5,36.6,.3,.3,[90,70,44]);
+B(-10.4,1,29,-7.6,2.9,29.04,scr(T(840,570,(c,w,h)=>panel(c,w,h,{ac:'#ffb347',kicker:'CONNECTED TEXT',title:'Beyoncé — “Formation” (2016)',ts:40,
+  body:['“Formation” celebrates Black Southern heritage out loud: family roots, natural hair, features and community are named with pride rather than apology.',
+        'It insists that cultural identity is a source of power, not something to be corrected. In 2080 these portraits may be shown only without their names.'],foot:'SONG & MUSIC VIDEO'})),4));
+B(-11,.8,39.96,-6,3.3,40,scr(T(1000,500,(c,w,h)=>{c.fillStyle='#070605';c.fillRect(0,0,w,h);c.fillStyle='#ffb347';c.font='600 22px '+FM;sp(c,4);c.fillText('STATUTE 12 · REGISTER OF STANDARDIZED CITIZENS',36,56);sp(c,0);
+  c.fillStyle='#cdd6dc';c.font='22px '+F;c.fillText('Cultural names, dress and hairstyles are replaced by the Standard Identity.',36,96);const R=rng(5);
+  for(let i=0;i<16;i++){const x=36+(i%2)*480,y=136+Math.floor(i/2)*44;c.fillStyle='#000';c.fillRect(x,y,150+R()*130,26);c.strokeStyle='#333';c.strokeRect(x,y,280,26);c.fillStyle='#ffb347';c.font='20px '+FM;c.fillText('→ F-'+(1000+Math.floor(R()*8999))+'-'+(1000+Math.floor(R()*8999)),x+296,y+21);}}),5,1.2));
+Ldown(-13.5,4.5,34.5,.14,4.2,[14,9.5,5]);
+B(-14.5,.03,29,-14.44,.1,40,{em:mul(AMBER,3),alb:[0,0,0],solid:false});
+cap(-14.2,34.5,4.6,'PORTRAITS IN FORMATION','Ten Black women, arranged together. The portraits were allowed to stay. Their names were not.');
+cap(-5.4,37.7,3,'CULTURAL CLOTHING','Woven cloth and head wrap, confiscated under Statute 12 as “non-standard dress.”');
+cap(-9,29.4,3,'CONNECTED TEXT — FORMATION','A celebration of cultural identity and of being proud of where you come from.');
+
+/* ======================== 04 · RIGHT TO DEFINE ME ======================== */
+group('room4');
+B(2.5,-.5,27.5,15,0,40.5,FLOOR); B(2.5,4.5,27.5,15,5,40.5,CONCD);
+B(14.5,0,27.5,15,4.5,40.5,CONC); B(2.5,0,27.5,14.5,4.5,29,CONC); B(2.5,0,40,14.5,4.5,40.5,CONC);
+B(14.45,3.55,31,14.5,4.2,38,scr(titleStrip('04 — RIGHT TO DEFINE ME','#a98bff'),1,1.4));
+function idCard(c,w,h,edited){
+  c.fillStyle=edited?'#b9bcbf':'#fbf3e4';c.fillRect(0,0,w,h);c.fillStyle=edited?'#2b2e31':'#7b3fa0';c.fillRect(0,0,w,92);
+  c.fillStyle='#fff';c.font='700 40px '+F;sp(c,4);c.fillText(edited?'STATE IDENTIFICATION':'PERSONAL IDENTITY CARD',30,62);sp(c,0);
+  c.save();c.beginPath();c.rect(34,126,270,340);c.clip();c.translate(34,126);portrait(c,270,395,edited?6:1);c.restore();
+  if(edited){c.fillStyle='rgba(120,124,128,.82)';c.fillRect(34,126,270,340);c.fillStyle='#111';for(let i=0;i<26;i++)c.fillRect(44+i*10,430,(i*7)%5+2,30);}
+  const rows=edited?[['NAME','F-2291-0417'],['ROLE','ASSIGNED: AESTHETIC SERVICES'],['CULTURE','STANDARD'],['AMBITION','NOT APPLICABLE'],['PRIVACY LEVEL','0']]
+                   :[['NAME','Amara J. Okoro'],['I AM','a daughter, a dancer, a future lawyer'],['MY ROOTS','Southern, Black, proud'],['I WANT','to argue in a courtroom'],['MINE','my name, my face, my story']];
+  rows.forEach((r,i)=>{const y=150+i*68;c.fillStyle=edited?'#555':'#9a6bb5';c.font='600 17px '+FM;c.fillText(r[0],336,y);c.fillStyle='#111';c.font=(edited?'700 28px '+FM:'italic 31px '+FS);c.fillText(r[1],336,y+34);});
+  if(edited){c.strokeStyle='#c4161c';c.lineWidth=5;c.beginPath();c.moveTo(330,172);c.lineTo(700,196);c.stroke();c.fillStyle='#c4161c';c.font='700 24px '+FM;c.fillText('EDITED BY CIVIC AI',336,h-34);}
+  else{c.fillStyle='#7b3fa0';c.font='italic 26px '+FH;c.fillText('signed: Amara',336,h-34);}
+}
+B(14.43,1,35.6,14.5,3,38.8,prn(T(896,560,(c,w,h)=>idCard(c,w,h,false)),1));
+B(14.43,1,30.2,14.5,3,33.4,prn(T(896,560,(c,w,h)=>idCard(c,w,h,true)),1));
+B(14.42,2.98,33.8,14.5,3.1,35.2,GOLD); B(14.42,.9,33.8,14.5,1.02,35.2,GOLD); B(14.42,.9,33.8,14.5,3.1,33.92,GOLD); B(14.42,.9,35.08,14.5,3.1,35.2,GOLD);
+B(14.47,.42,33.9,14.5,.74,35.1,scr(T(480,128,(c,w,h)=>{c.fillStyle='#060509';c.fillRect(0,0,w,h);c.fillStyle='#a98bff';c.font='600 19px '+FM;sp(c,3);c.fillText('RESERVED FOR: YOU',20,44);sp(c,0);c.fillStyle='#fff';c.font='22px '+F;c.fillText('Who would you be, if no one else decided?',20,92);}),1,1.3));
+B(6.7,.9,29,10.3,3.1,29.04,scr(T(1080,660,(c,w,h)=>panel(c,w,h,{ac:'#a98bff',kicker:'SYNTHESIS · THREE TEXTS, ONE RIGHT',title:'The right to define ourselves',ts:52,bs:28,
+  body:['Elle Woods refuses to let her appearance decide her mind. The women in the newspaper report lose control of their own images and data. “Formation” claims heritage out loud.',
+        'Each text defends the same thing. Take away aspiration, privacy and belonging, and what remains is an identity written by someone else.',
+        'We have the right to define ourselves.'],foot:'LEGALLY BLONDE  ·  THE NEWSPAPER REPORT  ·  FORMATION'})),4));
+B(6,1.1,39.96,11,3.1,40,scr(T(1000,400,(c,w,h)=>{c.fillStyle='#050409';c.fillRect(0,0,w,h);c.fillStyle='#a98bff';c.font='600 22px '+FM;sp(c,5);c.fillText('NOW READING CITIZEN…',36,60);
+  c.fillStyle='#fff';c.font='700 96px '+FM;sp(c,12);c.fillText('F-2291-0417',36,186);sp(c,0);const R=rng(9);c.fillStyle='#a98bff';for(let i=0;i<72;i++){const hh=10+R()*70;c.fillRect(36+i*13,290-hh/2,7,hh);}
+  c.font='600 24px '+FM;sp(c,5);c.fillText('IDENTITY: STANDARDIZED',36,366);sp(c,0);}),5,1.3));
+B(7.5,0,34.1,9.5,.45,34.9,PED);
+Ldown(13.5,4.5,34.5,.14,4.6,[10,10,12.5]); Ldown(8.5,4.5,34.5,.5,.5,[5,5,7]);
+B(14.44,.03,29,14.5,.1,40,{em:mul(VIOLET,3),alb:[0,0,0],solid:false});
+cap(14.2,37.2,3.3,'ORIGINAL PERSONAL IDENTIFICATION CARD','Name, roots and ambitions in her own words: “a daughter, a dancer, a future lawyer.”');
+cap(14.2,31.8,3.3,'GOVERNMENT-EDITED IDENTIFICATION CARD','The same woman after standardization. Name replaced by a number. Role: assigned. Privacy level: 0.');
+cap(14.2,34.5,2.4,'EMPTY PICTURE FRAME','Reserved for you. Who would you be, if no one else decided?');
+cap(8.5,29.4,3.2,'SYNTHESIS','Three texts, one right: the right to define ourselves.');
+
+/* ====================== 05 · UNAUTHORIZED — RESIST ====================== */
+group('room5');
+const FL5={type:2,alb:[.075,.07,.07],rough:.3,f0:.05};
+B(-9.5,-.5,43.5,9.5,0,58.5,FL5); B(-9.5,5.5,43.5,9.5,6,58.5,CONCD);
+wallX(43.5,44,-9.5,9.5,5.5,[{a:-2,b:2,top:4.5}],CONC);
+B(-9.5,0,44,-9,5.5,58,CONC); B(9,0,44,9.5,5.5,58,CONC);
+wallX(58,58.5,-9.5,9.5,5.5,[{a:-1.4,b:1.4,top:3.6}],CONC);
+B(-8.2,.5,57.96,-2,4.3,58,dec(T(1120,686,(c,w,h)=>{
+  c.fillStyle='rgba(235,235,230,.92)';c.font='700 86px '+F;sp(c,6);c.fillText('PRESERVE THE PAST.',50,190);c.fillText('PROTECT THE FUTURE.',50,300);sp(c,0);
+  c.font='22px '+FM;c.fillStyle='rgba(235,235,230,.7)';c.fillText('MINISTRY OF HERITAGE & COMPLIANCE',54,346);
+  c.strokeStyle='#d0161b';c.lineCap='round';c.lineWidth=26;c.beginPath();c.moveTo(30,120);c.lineTo(1060,330);c.stroke();c.beginPath();c.moveTo(40,330);c.lineTo(1050,110);c.stroke();
+  c.lineWidth=7;for(const[x,y,l]of[[300,330,70],[620,250,110],[900,300,60],[1040,140,90]]){c.beginPath();c.moveTo(x,y);c.lineTo(x+2,y+l);c.stroke();}
+  c.fillStyle='#e01b20';c.font='900 250px '+FH;c.save();c.translate(70,610);c.rotate(-.05);c.fillText('RESIST',0,0);c.restore();}),5));
+B(2,.5,57.96,8.2,4.3,58,dec(T(1120,686,(c,w,h)=>{c.fillStyle='#fff';c.font='700 60px '+FH;c.fillText('WE HAVE NAMES:',40,74);
+  c.save();c.translate(0,90);scrawl(c,w,h-90,21,NAMES,['#ffffff','#ffd84d','#ff6fb5','#7fe6ff','#f2f2f2'],34,66);c.restore();}),5));
+B(-1.4,3.68,57.96,1.4,4.5,58,dec(T(520,152,(c,w,h)=>{c.fillStyle='#fff';c.font='700 92px '+FH;c.textAlign='center';c.fillText('↓ OUT ↓',w/2,110);c.textAlign='left';}),5));
+B(-9,.5,46,-8.96,4.3,56,dec(T(1500,570,(c,w,h)=>{scrawl(c,w,h,44,NAMES.concat(NAMES.slice(0,30)),['#ffffff','#ffd84d','#ff6fb5','#7fe6ff','#ffb347','#c9b3ff'],30,74);}),0));
+B(8.96,.5,46,9,4.3,56,dec(T(1500,570,(c,w,h)=>{const L=[['MY AMBITIONS ARE MINE TO PURSUE.','#ff6fb5'],['MY HERITAGE IS MINE TO CELEBRATE.','#ffb347'],['MY PRIVATE LIFE IS MINE TO PROTECT.','#7fe6ff'],['MY IDENTITY IS MINE TO DEFINE.','#c9b3ff']];
+  L.forEach((l,i)=>{c.save();c.translate(40+i*28,96+i*104);c.rotate((i%2?1:-1)*.012);c.fillStyle=l[1];c.font='700 70px '+FH;c.fillText(l[0],0,0);c.restore();});
+  c.fillStyle='#fff';c.font='700 52px '+FH;c.fillText('THESE WERE NEVER PRIVILEGES. THEY WERE OUR RIGHTS.',40,530);}),1));
+B(-.7,0,49.3,.7,1,50.7,PED);
+B(-.68,1,49.32,-.66,1.62,50.05,GLASS); B(-.68,1,50.05,-.66,1.22,50.68,GLASS); B(-.3,1,50.66,.68,1.4,50.68,GLASS); B(.66,1,49.9,.68,1.85,50.68,GLASS); B(-.68,1,49.32,-.1,1.15,49.34,GLASS);
+B(-.5,.3,49.26,.5,.78,49.3,scr(T(500,240,(c,w,h)=>{c.fillStyle='#090606';c.fillRect(0,0,w,h);c.fillStyle='#888';c.font='600 20px '+FM;c.fillText('EXHIBIT 05',24,44);c.fillStyle='#bbb';c.font='700 40px '+F;c.fillText('THE STANDARD CITIZEN',24,110);
+  c.strokeStyle='#e01b20';c.lineWidth=9;c.beginPath();c.moveTo(16,96);c.lineTo(480,100);c.stroke();c.fillStyle='#e01b20';c.font='700 70px '+FH;c.fillText('NOT US.',150,206);}),5,1.0,{flick:2}));
+{const R=rng(77);for(let i=0;i<22;i++){const a=R()*6.283,d=.9+R()*2.1,x=Math.cos(a)*d,z=50+Math.sin(a)*d,s=.04+R()*.11;B(x-s,0,z-s*.6,x+s,.015+R()*.02,z+s*.6,{alb:[.55,.72,.78],rough:.08,f0:.5,solid:false});}
+ for(let i=0;i<9;i++){const x=(R()<.5?-1:1)*(4+R()*4.6),z=45+R()*12,s=.15+R()*.35;B(x-s,0,z-s*.8,x+s,.1+R()*.35,z+s*.8,Object.assign({},CONC,{solid:false}));}}
+function obb(c,h,yaw,pitch,roll,m){const cy=Math.cos(yaw),sy=Math.sin(yaw),cx=Math.cos(pitch),sx=Math.sin(pitch),cz=Math.cos(roll),sz=Math.sin(roll);
+  // R = Ry * Rx * Rz ; columns = local axes in world space
+  const Ry=[[cy,0,sy],[0,1,0],[-sy,0,cy]],Rx=[[1,0,0],[0,cx,-sx],[0,sx,cx]],Rz=[[cz,-sz,0],[sz,cz,0],[0,0,1]];
+  const mm=(a,b)=>a.map((r,i)=>r.map((_,j)=>a[i][0]*b[0][j]+a[i][1]*b[1][j]+a[i][2]*b[2][j]));const R=mm(mm(Ry,Rx),Rz);
+  obbs.push(Object.assign({c,h,R,alb:[.4,.4,.42],rough:1,em:[0,0,0],flick:0},m||{}));}
+obb([-4.6,.42,47.6],[.42,.95,.42],.5,0,1.5,{alb:[.07,.07,.08]});            // toppled pedestal
+obb([4.9,.95,52.4],[1.3,.05,1.0],.4,.75,0,{alb:[.2,.2,.22]});                // fallen ceiling panel
+obb([5.6,.2,47.2],[1.7,.14,.14],.55,0,.06,{alb:[.3,.3,.32]});                // broken beam
+obb([-3.4,4.2,53.2],[.95,.045,.07],.25,0,.42,{alb:[0,0,0],em:[9,10,12],flick:2}); // hanging tube
+obb([-3.9,4.95,53.2],[.012,.6,.012],0,0,.25,{alb:[.02,.02,.02]});            // its cable
+obb([-5.6,.03,54.2],[1.3,.02,.6],-.35,0,0,{alb:[.5,.03,.04]});               // torn banner
+obb([8.35,.85,54.6],[.05,.85,.6],0,0,-.3,{alb:[.45,.33,.1]});                // frame leaning on wall
+obb([-7.6,.5,50.4],[.5,.5,.35],.8,.5,.3,{alb:[.36,.36,.38]});                // rubble block
+B(-6.5,4.42,44,-5.5,4.72,44.08,{em:[52,2.4,1.4],light:1,alb:[0,0,0]}); lights.push({p:[-6,4.57,44.1],u:[.5,0,0],v:[0,.15,0],n:[0,0,1],c:[52,2.4,1.4]});
+B(5.5,4.42,44,6.5,4.72,44.08,{em:[52,2.4,1.4],light:1,alb:[0,0,0]});  lights.push({p:[6,4.57,44.1],u:[.5,0,0],v:[0,.15,0],n:[0,0,1],c:[52,2.4,1.4]});
+lights.push({p:[-3.4,4.1,53.2],u:[.8,0,0],v:[0,0,.08],n:[0,-1,0],c:[5,5.6,6.6]});
+lights.push({p:[0,1.8,58.46],u:[1.4,0,0],v:[0,1.8,0],n:[0,0,-1],c:[6,6,6.2]});   // white light pouring in from the exit
+cap(0,50,3,'BROKEN & EMPTY DISPLAY CASE','The State’s final exhibit, “The Standard Citizen,” is gone. Someone has written across the plaque: NOT US.');
+cap(-5,57.4,4.4,'CROSSED-OUT GOVERNMENT SLOGAN','“Preserve the Past. Protect the Future.” struck through in red paint. Underneath, one word: RESIST.');
+cap(5,57.4,4.4,'NAMES WRITTEN ACROSS THE WALL','The redacted names, written back by hand.');
+cap(8.6,51,3.6,'FOUR VOICES','My ambitions, my heritage, my private life, my identity: mine.');
+
+/* ================================= EXIT ================================= */
+group('exit');
+const WH=[5.5,5.5,5.5];
+B(-1.75,0,58.5,-1.4,3.6,68,{em:WH,alb:[1,1,1],light:1}); B(1.4,0,58.5,1.75,3.6,68,{em:WH,alb:[1,1,1],light:1});
+B(-1.4,-.3,58.5,1.4,0,68,{em:mul(WH,.8),alb:[1,1,1],light:1}); B(-1.4,3.6,58.5,1.4,3.9,68,{em:WH,alb:[1,1,1],light:1}); B(-1.4,0,68,1.4,3.6,68.3,{em:mul(WH,1.6),alb:[1,1,1],light:1});
+groups.forEach((g,i)=>{g.end=i+1<groups.length?groups[i+1].start:boxes.length;});
+
+/* collision rectangles in the xz-plane */
+const cols=[];
+for(const b of boxes) if(b.solid&&b.mn[1]<1.7&&b.mx[1]>.25) cols.push([b.mn[0],b.mn[2],b.mx[0],b.mx[2]]);
+for(const o of obbs){const e=[0,1,2].map(i=>Math.abs(o.R[i][0])*o.h[0]+Math.abs(o.R[i][1])*o.h[1]+Math.abs(o.R[i][2])*o.h[2]);o.e=e;
+  if(o.c[1]-e[1]<1.6&&o.c[1]+e[1]>.3&&e[0]>.2) cols.push([o.c[0]-e[0]*.8,o.c[2]-e[2]*.8,o.c[0]+e[0]*.8,o.c[2]+e[2]*.8]);}
+
+/* =====================================================================
+   TEXTURE ATLAS
+   ===================================================================== */
+const ATLAS=4096;let ATLAS_H=4096;
+function buildAtlas(){
+  const order=texReq.slice().sort((a,b)=>b.h-a.h);let x=8,y=8,rowH=0;const PAD=16;
+  for(const t of order){ if(x+t.w+PAD>ATLAS){x=8;y+=rowH+PAD;rowH=0;} t.x=x;t.y=y;x+=t.w+PAD;rowH=Math.max(rowH,t.h); }
+  ATLAS_H=Math.ceil((y+rowH+8)/256)*256;
+  const cv=document.createElement('canvas');cv.width=ATLAS;cv.height=ATLAS_H;const c=cv.getContext('2d');
+  for(const t of order){
+    c.save();c.translate(t.x,t.y);c.beginPath();c.rect(0,0,t.w,t.h);c.clip();c.textAlign='left';c.textBaseline='alphabetic';sp(c,0);t.draw(c,t.w,t.h);c.restore(); }
+  return cv;
+}
+
+/* =====================================================================
+   SHADERS
+   ===================================================================== */
+const HEAD='#version 300 es\nprecision highp float;precision highp int;precision highp sampler2D;\n';
+const VS=HEAD+'void main(){vec2 p=vec2(float((gl_VertexID<<1)&2),float(gl_VertexID&2));gl_Position=vec4(p*2.-1.,0.,1.);}';
+const COMMON=`
+uniform sampler2D uBox,uBvh,uAtlas;
+uniform int uNN,uNL,uNO,uNS;
+uniform vec4 uLP[24],uLU[24],uLV[24],uLN[24],uLC[24];
+uniform vec4 uOC[10],uOH[10],uOA[10],uOE[10]; uniform mat3 uOR[10]; uniform vec3 uOB0,uOB1;
+uniform vec4 uSP[4],uSA[4],uSE[4];
+uniform vec3 uPos,uRight,uUp,uFwd; uniform float uTan,uAspect,uTime,uAtlasSize;
+const vec3 AMB=vec3(0.0035,0.004,0.0055);
+uint seed;
+float rnd(){seed=seed*747796405u+2891336453u;uint w=((seed>>((seed>>28u)+4u))^seed)*277803737u;w=(w>>22u)^w;return float(w)*(1.0/4294967296.0);}
+vec3 rndS(){float a=6.2831853*rnd(),z=rnd()*2.-1.,r=sqrt(max(0.,1.-z*z));return vec3(r*cos(a),r*sin(a),z);}
+vec3 safe(vec3 v){return vec3(abs(v.x)<1e-6?1e-6:v.x,abs(v.y)<1e-6?1e-6:v.y,abs(v.z)<1e-6?1e-6:v.z);}
+float h21(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+float vn(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);return mix(mix(h21(i),h21(i+vec2(1.,0.)),f.x),mix(h21(i+vec2(0.,1.)),h21(i+vec2(1.,1.)),f.x),f.y);}
+float fbm(vec2 p){float a=.5,s=0.;for(int i=0;i<4;i++){s+=a*vn(p);p=p*2.03+7.1;a*=.5;}return s;}
+bool slab(vec3 ro,vec3 inv,vec3 mn,vec3 mx,out float tn,out float tf){vec3 a=(mn-ro)*inv,b=(mx-ro)*inv;vec3 lo=min(a,b),hi=max(a,b);tn=max(max(lo.x,lo.y),lo.z);tf=min(min(hi.x,hi.y),hi.z);return tf>=max(tn,0.);}
+vec3 axisN(vec3 d){vec3 a=abs(d);if(a.x>a.y&&a.x>a.z)return vec3(sign(d.x),0.,0.);if(a.y>a.z)return vec3(0.,sign(d.y),0.);return vec3(0.,0.,sign(d.z));}
+vec3 boxN(int i,vec3 p){vec3 mn=texelFetch(uBox,ivec2(0,i),0).xyz,mx=texelFetch(uBox,ivec2(1,i),0).xyz;return axisN((p-(mn+mx)*.5)/((mx-mn)*.5));}
+void trace(vec3 ro,vec3 rd,float tmax,out float t,out int id,out vec3 n,out float tg,out int gid){
+  rd=safe(rd);vec3 inv=1./rd;t=tmax;id=-1;tg=1e9;gid=-1;n=vec3(0.,1.,0.);float tn,tf;int i=0;
+  for(int it=0;it<700;it++){
+    if(i>=uNN)break;
+    vec4 a=texelFetch(uBvh,ivec2(0,i),0),b=texelFetch(uBvh,ivec2(1,i),0);
+    if(slab(ro,inv,a.xyz,b.xyz,tn,tf)&&tn<t){
+      if(b.w>=0.&&tn>1e-4){ if(b.w>=10000.){if(tn<tg){tg=tn;gid=int(b.w)-10000;}} else{t=tn;id=int(b.w);} }
+      i++;
+    }else i=int(a.w);
+  }
+  if(id>=0)n=boxN(id,ro+rd*t);
+  if(uNO>0&&slab(ro,inv,uOB0,uOB1,tn,tf)&&tn<t){
+    for(int k=0;k<uNO;k++){
+      vec3 lo=(ro-uOC[k].xyz)*uOR[k],ld=safe(rd*uOR[k]),li=1./ld,h=uOH[k].xyz;
+      if(slab(lo,li,-h,h,tn,tf)&&tn>1e-4&&tn<t){t=tn;id=1000+k;n=uOR[k]*axisN((lo+ld*tn)/h);}
+    }
+  }
+  for(int k=0;k<uNS;k++){
+    vec3 oc=ro-uSP[k].xyz;float b=dot(oc,rd),c=dot(oc,oc)-uSP[k].w*uSP[k].w,h=b*b-c;
+    if(h>0.){float ts=-b-sqrt(h);if(ts>1e-4&&ts<t){t=ts;id=2000+k;n=normalize(oc+rd*ts);}}
+  }
+}
+bool occ(vec3 ro,vec3 rd,float tmax){
+  rd=safe(rd);vec3 inv=1./rd;float tn,tf;int i=0;
+  for(int it=0;it<700;it++){
+    if(i>=uNN)break;
+    vec4 a=texelFetch(uBvh,ivec2(0,i),0),b=texelFetch(uBvh,ivec2(1,i),0);
+    if(slab(ro,inv,a.xyz,b.xyz,tn,tf)&&tn<tmax){
+      if(b.w>=0.&&b.w<10000.&&tn>1e-4)return true;
+      i++;
+    }else i=int(a.w);
+  }
+  if(uNO>0&&slab(ro,inv,uOB0,uOB1,tn,tf)&&tn<tmax){
+    for(int k=0;k<uNO;k++){
+      vec3 lo=(ro-uOC[k].xyz)*uOR[k],ld=safe(rd*uOR[k]),h=uOH[k].xyz;
+      if(slab(lo,1./ld,-h,h,tn,tf)&&tn>1e-4&&tn<tmax)return true;
+    }
+  }
+  for(int k=0;k<uNS;k++){
+    vec3 oc=ro-uSP[k].xyz;float b=dot(oc,rd),c=dot(oc,oc)-uSP[k].w*uSP[k].w,h=b*b-c;
+    if(h>0.){float ts=-b-sqrt(h);if(ts>1e-4&&ts<tmax)return true;}
+  }
+  return false;
+}
+struct Mat{vec3 alb;vec3 em;float rough;float f0;float light;float flick;};
+Mat getMat(int id,vec3 p,vec3 n,float lod){
+  Mat m;m.light=0.;m.flick=0.;
+  if(id>=2000){int s=id-2000;m.alb=uSA[s].rgb;m.rough=uSA[s].a;m.em=uSE[s].rgb;m.f0=uSE[s].a;
+    if(s==0){float d=dot(n,vec3(0.,0.,1.)),ir=smoothstep(.78,.81,d),pu=smoothstep(.95,.965,d);
+      vec3 irc=mix(vec3(.02,.3,.4),vec3(.15,.9,1.),.5+.5*sin(atan(n.y,n.x)*26.));
+      m.alb=mix(m.alb,irc*.3,ir)*(1.-pu);m.em=irc*2.2*ir*(1.-pu);}
+    return m;}
+  if(id>=1000){int o=id-1000;m.alb=uOA[o].rgb*(.7+.6*fbm(p.xz*1.7+p.y*1.3));m.rough=1.;m.em=uOE[o].rgb;m.f0=0.;m.flick=uOE[o].a;return m;}
+  vec4 b0=texelFetch(uBox,ivec2(0,id),0),b1=texelFetch(uBox,ivec2(1,id),0),a=texelFetch(uBox,ivec2(2,id),0),e=texelFetch(uBox,ivec2(3,id),0),r=texelFetch(uBox,ivec2(4,id),0),f=texelFetch(uBox,ivec2(5,id),0);
+  m.alb=a.rgb;m.rough=a.a;m.em=e.rgb;m.f0=e.a;m.light=f.w;m.flick=b1.w;
+  int type=int(b0.w);
+  if(type==1){
+    vec2 q=abs(n.y)>.5?p.xz:(abs(n.x)>.5?p.zy:p.xy);
+    float nz=fbm(q*1.1)*.8+fbm(q*6.)*.2;m.alb*=.74+.5*nz;
+    float streak=fbm(vec2(q.x*5.,q.y*.35));m.alb*=.86+.28*streak;
+    vec2 s=abs(fract(q/vec2(3.,1.5))-.5);float fw=exp2(lod),sw_=max(.012,fw*1.3),sd_=min((.5-s.x)*3.,(.5-s.y)*1.5);m.alb*=1.-.4*(1.-smoothstep(0.,sw_,sd_))*min(1.,.02/sw_);
+    vec2 hq=fract(q/vec2(1.5,.75))-.5;m.alb*=1.-.5*smoothstep(.05,.03,length(hq*vec2(1.5,.75)))*min(1.,.03/max(fw,.001));
+  }else if(type==2){
+    vec2 q=p.xz;float nz=fbm(q*.7);m.alb*=.65+.7*nz;
+    m.rough=clamp(m.rough+.14*(fbm(q*1.3+3.)-.45),.04,1.);
+    vec2 s=abs(fract(q/2.)-.5);float fw=exp2(lod),sw_=max(.014,fw*1.3);float seam=(1.-smoothstep(0.,sw_,(.5-max(s.x,s.y))*2.))*min(1.,.022/sw_);m.alb*=1.-.55*seam;
+  }
+  int fc=int(f.x);
+  if(fc>=0){
+    int mode=int(f.z);if(mode>=1)m.em=vec3(0);
+    vec3 l=(p-b0.xyz)/(b1.xyz-b0.xyz);vec2 uv=vec2(-1.);float hm=b1.y-b0.y;
+    if(fc==0&&n.x>.5)uv=vec2(l.z,1.-l.y);
+    else if(fc==1&&n.x<-.5)uv=vec2(1.-l.z,1.-l.y);
+    else if(fc==4&&n.z>.5)uv=vec2(1.-l.x,1.-l.y);
+    else if(fc==5&&n.z<-.5)uv=vec2(l.x,1.-l.y);
+    else if(fc==2&&n.y>.5){uv=vec2(l.x,1.-l.z);hm=b1.z-b0.z;}
+    else if(fc==6&&abs(n.y)<.5)uv=vec2(abs(n.x)>.5?l.z:l.x,1.-l.y);
+    if(uv.x>=0.){
+      float ppm=(r.w-r.y)*uAtlasSize/hm;float L=clamp(lod+log2(max(ppm,1.)),0.,4.);
+      vec4 tx=textureLod(uAtlas,mix(r.xy,r.zw,clamp(uv,0.,1.)),L);
+      vec3 tc=tx.a>.004?pow(tx.rgb/tx.a,vec3(2.2))*tx.a:vec3(0);
+      if(mode==0){m.alb=m.alb*(1.-tx.a)+tc;}
+      else if(mode==2){m.alb=m.alb*(1.-tx.a)+tc;m.em=e.rgb*tc;}
+      else{m.alb=m.alb*(1.-tx.a)+tc*.2;m.em=e.rgb*tc;}
+    }
+  }
+  return m;
+}
+vec3 direct(vec3 p,vec3 n,bool surf){
+  float ws=0.,wp=0.;int pk=-1;
+  for(int i=0;i<uNL;i++){
+    vec3 d=uLP[i].xyz-p;float d2=dot(d,d);if(d2>uLP[i].w)continue;
+    vec3 l=d*inversesqrt(d2);float cl=dot(uLN[i].xyz,-l);if(cl<-.25)continue;cl=max(cl,0.)+.08;
+    float cs=surf?max(dot(n,l),0.)+.08:1.;
+    float w=uLC[i].w*cl*cs/(d2+.5);ws+=w;if(rnd()*ws<w){pk=i;wp=w;}
+  }
+  if(pk<0)return vec3(0);
+  vec3 q=uLP[pk].xyz+uLU[pk].xyz*(rnd()*2.-1.)+uLV[pk].xyz*(rnd()*2.-1.);
+  vec3 d=q-p;float d2=dot(d,d),dist=sqrt(d2);vec3 l=d/dist;
+  float cl=max(dot(uLN[pk].xyz,-l),0.),cs=surf?max(dot(n,l),0.):1.;
+  if(cl*cs<=0.)return vec3(0);
+  if(occ(p,l,dist-.03))return vec3(0);
+  return min(uLC[pk].rgb*(uLN[pk].w*cl*cs/max(d2,surf?.06:2.))*(ws/wp)*.3183,vec3(24.));
+}
+vec3 camRay(vec2 uv){return normalize(uFwd+(uv.x*2.-1.)*uTan*uAspect*uRight+(uv.y*2.-1.)*uTan*uUp);}
+`;
+const PT_FS=HEAD+COMMON+`
+layout(location=0) out vec4 oA; layout(location=1) out vec4 oB;
+uniform sampler2D uHA,uHB; uniform vec2 uRes; uniform int uFrame; uniform float uMaxN,uSpecMin,uReset,uFog;
+uniform vec3 uPPos,uPRight,uPUp,uPFwd;
+void main(){
+  seed=uint(gl_FragCoord.x)*1973u+uint(gl_FragCoord.y)*9277u+uint(uFrame)*26699u;seed|=1u;rnd();
+  vec2 uv=gl_FragCoord.xy/uRes;vec3 ro=uPos,rd=camRay(uv);
+  float t;int id;vec3 n;float tg;int gid;trace(ro,rd,300.,t,id,n,tg,gid);
+  vec3 diff=vec3(0),spec=vec3(0);
+  if(id>=0){
+    vec3 p=ro+rd*t;if(dot(n,rd)>0.)n=-n;
+    Mat m=getMat(id,p,n,-5.6);vec3 po=p+n*2e-3;
+    diff=direct(po,n,true)+AMB;
+    float cv=max(dot(-rd,n),0.);float F=(m.f0+(1.-m.f0)*pow(1.-cv,5.))*(1.-m.rough*.8);
+    for(int k=0;k<3;k++){
+      vec3 o=po,d;vec3 w=vec3(1);
+      if(k==0){d=normalize(n+rndS()*.999);}
+      else if(k==1){if(m.f0<.001||m.rough>.7)continue;d=normalize(reflect(rd,n)+rndS()*m.rough*m.rough*1.6);if(dot(d,n)<=0.)d=reflect(d,n);w=vec3(F);}
+      else{if(gid<0||tg>=t)continue;vec3 pg=ro+rd*tg,ng=boxN(gid,pg);if(dot(ng,rd)>0.)ng=-ng;o=pg+ng*2e-3;d=reflect(rd,ng);w=vec3(.04+.96*pow(1.-max(dot(-rd,ng),0.),5.));}
+      float t2;int id2;vec3 n2;float tg2;int g2;trace(o,d,80.,t2,id2,n2,tg2,g2);
+      if(id2<0)continue;
+      vec3 p2=o+d*t2;if(dot(n2,d)>0.)n2=-n2;Mat m2=getMat(id2,p2,n2,-4.6);
+      vec3 L=m2.em*(k==0?1.-m2.light:1.)+m2.alb*(direct(p2+n2*2e-3,n2,true)+AMB);
+      if(k==0)diff+=min(L,vec3(3.5));else spec+=w*min(L,vec3(9.));
+    }
+  }
+  if(((int(gl_FragCoord.x)+int(gl_FragCoord.y)+uFrame)&1)==0){ float tm=min(t,45.),tv=tm*rnd();spec+=2.*uFog*tm*min(direct(ro+rd*tv,vec3(0.,1.,0.),false),vec3(2.5)); }
+  if(any(isnan(diff))||any(isinf(diff)))diff=vec3(0);if(any(isnan(spec))||any(isinf(spec)))spec=vec3(0);
+  vec3 P=ro+rd*t,dd=P-uPPos;float z=dot(dd,uPFwd),hn=0.;vec3 hd=vec3(0),hs=vec3(0);
+  if(uReset<.5&&z>.01){
+    vec2 q=vec2(dot(dd,uPRight)/(z*uTan*uAspect),dot(dd,uPUp)/(z*uTan))*.5+.5;
+    if(q.x>0.&&q.y>0.&&q.x<1.&&q.y<1.){vec4 a=textureLod(uHA,q,0.),b=textureLod(uHB,q,0.);float ed=length(dd);
+      if(abs(a.a-ed)<.04*ed+.03){hn=abs(b.a);hd=a.rgb;hs=b.rgb;}}
+  }
+  float cnt=min(hn+1.,uMaxN),al=1./cnt;
+  oA=vec4(mix(hd,diff,al),t);oB=vec4(mix(hs,spec,max(al,uSpecMin)),(gid>=0&&tg<t)?-cnt:cnt);
+}`;
+const DISP_FS=HEAD+COMMON+`
+out vec4 o; uniform sampler2D uA,uB; uniform vec2 uRes,uLRes;
+float flick(float k){if(k<.5)return 1.;float tt=uTime*(k>1.5?11.:6.);float h=h21(vec2(floor(tt),k));return h>.3?1.:(.12+.6*h);}
+void main(){
+  vec2 uv=gl_FragCoord.xy/uRes;vec3 ro=uPos,rd=camRay(uv);
+  float t;int id;vec3 n;float tg;int gid;trace(ro,rd,300.,t,id,n,tg,gid);
+  vec3 col=vec3(0);
+  if(id>=0){
+    vec3 p=ro+rd*t;if(dot(n,rd)>0.)n=-n;
+    float fp=t*2.*uTan/uRes.y/max(dot(-rd,n),.25);
+    Mat m=getMat(id,p,n,log2(fp));
+    vec2 lr=uv*uLRes-.5;vec2 f=fract(lr);ivec2 b=ivec2(floor(lr)),mx=ivec2(uLRes)-1;
+    vec3 sd=vec3(0),ss=vec3(0);float sw=0.;vec4 na=vec4(0),nb=vec4(0);float bw=-1.;bool thru=gid>=0&&tg<t;
+    for(int k=0;k<4;k++){ivec2 of=ivec2(k&1,k>>1);ivec2 c=clamp(b+of,ivec2(0),mx);vec4 A=texelFetch(uA,c,0),Bv=texelFetch(uB,c,0);
+      float w=(of.x==1?f.x:1.-f.x)*(of.y==1?f.y:1.-f.y);float dw=exp(-abs(A.a-t)/(.03*t+.02))*(((Bv.a<0.)==thru)?1.:.01);
+      if(dw>bw){bw=dw;na=A;nb=Bv;} w*=dw;sd+=A.rgb*w;ss+=Bv.rgb*w;sw+=w;}
+    if(sw>1e-4){sd/=sw;ss/=sw;}else{sd=na.rgb;ss=nb.rgb;}
+    col=m.em*flick(m.flick)+m.alb*sd+ss;
+    if(gid>=0&&tg<t)col=col*vec3(.86,.94,.95)+vec3(.002,.004,.005);
+  }
+  o=vec4(col,1.);
+}`;
+const DOWN_FS=HEAD+`out vec4 o;uniform sampler2D uT;uniform vec2 uPx;uniform float uThr;
+void main(){vec2 uv=gl_FragCoord.xy*uPx;vec3 c=vec3(0);for(int i=0;i<4;i++){vec2 of=(vec2(float(i&1),float(i>>1))-.5)*uPx;c+=textureLod(uT,uv+of,0.).rgb;}c*=.25;
+float l=dot(c,vec3(.2126,.7152,.0722));c*=mix(1.,smoothstep(.9,2.6,l),uThr);o=vec4(min(c,vec3(30.)),1.);}`;
+const BLUR_FS=HEAD+`out vec4 o;uniform sampler2D uT;uniform vec2 uDir;
+void main(){vec2 uv=gl_FragCoord.xy/vec2(textureSize(uT,0));float w[5]=float[5](.227,.1946,.1216,.054,.0162);vec3 c=textureLod(uT,uv,0.).rgb*w[0];
+for(int i=1;i<5;i++){c+=textureLod(uT,uv+uDir*float(i),0.).rgb*w[i];c+=textureLod(uT,uv-uDir*float(i),0.).rgb*w[i];}o=vec4(c,1.);}`;
+const COMP_FS=HEAD+`out vec4 o;uniform sampler2D uT,uBl,uBl2;uniform vec2 uRes;uniform float uExp,uWhite,uTime;
+vec3 aces(vec3 x){return clamp((x*(2.51*x+.03))/(x*(2.43*x+.59)+.14),0.,1.);}
+void main(){vec2 uv=gl_FragCoord.xy/uRes;vec3 c=texture(uT,uv).rgb+texture(uBl,uv).rgb*.10+texture(uBl2,uv).rgb*.14;
+c=aces(c*uExp);vec2 q=uv-.5;c*=1.-dot(q,q)*.75;c=pow(c,vec3(1./2.2));
+float g=fract(sin(dot(gl_FragCoord.xy+uTime*61.,vec2(12.9898,78.233)))*43758.5453);c+=(g-.5)*.022;
+c=mix(c,vec3(1.),uWhite);o=vec4(c,1.);}`;
+
+/* =====================================================================
+   WEBGL SETUP
+   ===================================================================== */
+const cv=document.getElementById('c'),msg=document.getElementById('msg');
+const gl=cv.getContext('webgl2',{antialias:false,alpha:false,powerPreference:'high-performance'});
+let ready=false,P={};
+function fail(s){msg.textContent=s;document.getElementById('go').style.display='none';throw new Error(s);}
+function prog(fs,name){
+  const mk=(t,s)=>{const sh=gl.createShader(t);gl.shaderSource(sh,s);gl.compileShader(sh);if(!gl.getShaderParameter(sh,gl.COMPILE_STATUS)){console.error(name,gl.getShaderInfoLog(sh));fail('Shader error ('+name+'):\n'+gl.getShaderInfoLog(sh));}return sh;};
+  const p=gl.createProgram();gl.attachShader(p,mk(gl.VERTEX_SHADER,VS));gl.attachShader(p,mk(gl.FRAGMENT_SHADER,fs));gl.linkProgram(p);
+  if(!gl.getProgramParameter(p,gl.LINK_STATUS)){console.error(name,gl.getProgramInfoLog(p));fail('Link error ('+name+'):\n'+gl.getProgramInfoLog(p));}
+  const loc={};return{p,u:n=>(n in loc?loc[n]:(loc[n]=gl.getUniformLocation(p,n)))};
+}
+function dataTex(w,h,arr){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA32F,w,h,0,gl.RGBA,gl.FLOAT,arr);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.NEAREST);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.NEAREST);return t;}
+function rt(w,h,n){const fb=gl.createFramebuffer(),tex=[];gl.bindFramebuffer(gl.FRAMEBUFFER,fb);
+  for(let i=0;i<n;i++){const t=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,t);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA16F,w,h,0,gl.RGBA,gl.HALF_FLOAT,null);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+    gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER,gl.COLOR_ATTACHMENT0+i,gl.TEXTURE_2D,t,0);tex.push(t);}
+  gl.drawBuffers(tex.map((_,i)=>gl.COLOR_ATTACHMENT0+i));
+  if(gl.checkFramebufferStatus(gl.FRAMEBUFFER)!==gl.FRAMEBUFFER_COMPLETE)fail('This GPU/browser cannot render to floating-point textures.');
+  return{fb,tex,w,h,del(){gl.deleteFramebuffer(fb);tex.forEach(t=>gl.deleteTexture(t));}};}
+let texBox,texBvh,texAtlas,NN=0;
+function initGL(){
+  if(!gl)fail('WebGL2 is not available in this browser. Please open this file in a recent Chrome, Edge or Firefox.');
+  if(!gl.getExtension('EXT_color_buffer_float')&&!gl.getExtension('EXT_color_buffer_half_float'))fail('This GPU/browser cannot render to floating-point textures.');
+  // atlas
+  const atlas=buildAtlas();if(ATLAS_H>gl.getParameter(gl.MAX_TEXTURE_SIZE))fail('This GPU does not support textures large enough for the exhibits.');texAtlas=gl.createTexture();gl.bindTexture(gl.TEXTURE_2D,texAtlas);
+  gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,true);gl.texImage2D(gl.TEXTURE_2D,0,gl.RGBA,gl.RGBA,gl.UNSIGNED_BYTE,atlas);gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL,false);
+  gl.generateMipmap(gl.TEXTURE_2D);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MIN_FILTER,gl.LINEAR_MIPMAP_LINEAR);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_MAG_FILTER,gl.LINEAR);
+  gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_S,gl.CLAMP_TO_EDGE);gl.texParameteri(gl.TEXTURE_2D,gl.TEXTURE_WRAP_T,gl.CLAMP_TO_EDGE);
+  // boxes
+  const bd=new Float32Array(boxes.length*24);
+  boxes.forEach((b,i)=>{const t=b.tex,o=i*24;
+    bd.set([b.mn[0],b.mn[1],b.mn[2],b.type, b.mx[0],b.mx[1],b.mx[2],b.flick, b.alb[0],b.alb[1],b.alb[2],b.rough, b.em[0],b.em[1],b.em[2],b.f0,
+      t?t.x/ATLAS:0,t?t.y/ATLAS_H:0,t?(t.x+t.w)/ATLAS:0,t?(t.y+t.h)/ATLAS_H:0, t?b.face:-1,0,b.mode,b.light],o);});
+  texBox=dataTex(6,boxes.length,bd);
+  const nodes=[];
+  const area=(mn,mx)=>{const a=mx[0]-mn[0],b=mx[1]-mn[1],c=mx[2]-mn[2];return a*b+b*c+c*a;};
+  (function rec(list){
+    const node={mn:[1e9,1e9,1e9],mx:[-1e9,-1e9,-1e9],box:-1,miss:0};nodes.push(node);
+    for(const k of list)for(let a=0;a<3;a++){node.mn[a]=Math.min(node.mn[a],boxes[k].mn[a]);node.mx[a]=Math.max(node.mx[a],boxes[k].mx[a]);}
+    if(list.length===1)node.box=list[0]+(boxes[list[0]].type===5?10000:0);
+    else{let best=1e30,bs=null,bi=1;
+      for(let a=0;a<3;a++){const so=list.slice().sort((p,q)=>(boxes[p].mn[a]+boxes[p].mx[a])-(boxes[q].mn[a]+boxes[q].mx[a]));const n=so.length,L=new Array(n),R=new Array(n);
+        let mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];for(let i=0;i<n;i++){for(let c=0;c<3;c++){mn[c]=Math.min(mn[c],boxes[so[i]].mn[c]);mx[c]=Math.max(mx[c],boxes[so[i]].mx[c]);}L[i]=area(mn,mx);}
+        mn=[1e9,1e9,1e9];mx=[-1e9,-1e9,-1e9];for(let i=n-1;i>=0;i--){for(let c=0;c<3;c++){mn[c]=Math.min(mn[c],boxes[so[i]].mn[c]);mx[c]=Math.max(mx[c],boxes[so[i]].mx[c]);}R[i]=area(mn,mx);}
+        for(let i=1;i<n;i++){const cst=L[i-1]*i+R[i]*(n-i);if(cst<best){best=cst;bs=so;bi=i;}}}
+      rec(bs.slice(0,bi));rec(bs.slice(bi));}
+    node.miss=nodes.length;
+  })(boxes.map((_,i)=>i));
+  const nd=new Float32Array(nodes.length*8);
+  nodes.forEach((n,i)=>nd.set([n.mn[0]-1e-4,n.mn[1]-1e-4,n.mn[2]-1e-4,n.miss,n.mx[0]+1e-4,n.mx[1]+1e-4,n.mx[2]+1e-4,n.box],i*8));
+  texBvh=dataTex(2,nodes.length,nd);NN=nodes.length;
+  P.pt=prog(PT_FS,'path tracer');P.disp=prog(DISP_FS,'display');P.down=prog(DOWN_FS,'down');P.blur=prog(BLUR_FS,'blur');P.comp=prog(COMP_FS,'composite');
+  for(const pr of[P.pt,P.disp]){gl.useProgram(pr.p);
+    gl.uniform1i(pr.u('uBox'),0);gl.uniform1i(pr.u('uBvh'),1);gl.uniform1i(pr.u('uAtlas'),2);
+    gl.uniform1i(pr.u('uNN'),NN);gl.uniform1i(pr.u('uNL'),lights.length);gl.uniform1i(pr.u('uNO'),obbs.length);gl.uniform1i(pr.u('uNS'),spheres.length);
+    gl.uniform1f(pr.u('uAtlasSize'),ATLAS_H);
+    const f=(a)=>new Float32Array(a.flat());
+    gl.uniform4fv(pr.u('uLP'),f(lights.map(l=>[...l.p,900])));gl.uniform4fv(pr.u('uLU'),f(lights.map(l=>[...l.u,0])));gl.uniform4fv(pr.u('uLV'),f(lights.map(l=>[...l.v,0])));
+    gl.uniform4fv(pr.u('uLN'),f(lights.map(l=>[...l.n,4*Math.hypot(...l.u)*Math.hypot(...l.v)])));
+    gl.uniform4fv(pr.u('uLC'),f(lights.map(l=>[...l.c,(.2126*l.c[0]+.7152*l.c[1]+.0722*l.c[2])*4*Math.hypot(...l.u)*Math.hypot(...l.v)])));
+    gl.uniform4fv(pr.u('uOC'),f(obbs.map(o=>[...o.c,0])));gl.uniform4fv(pr.u('uOH'),f(obbs.map(o=>[...o.h,0])));
+    gl.uniform4fv(pr.u('uOA'),f(obbs.map(o=>[...o.alb,o.rough])));gl.uniform4fv(pr.u('uOE'),f(obbs.map(o=>[...o.em,o.flick])));
+    gl.uniformMatrix3fv(pr.u('uOR'),false,f(obbs.map(o=>[o.R[0][0],o.R[1][0],o.R[2][0],o.R[0][1],o.R[1][1],o.R[2][1],o.R[0][2],o.R[1][2],o.R[2][2]])));
+    const mn=[1e9,1e9,1e9],mx=[-1e9,-1e9,-1e9];for(const o of obbs)for(let a=0;a<3;a++){mn[a]=Math.min(mn[a],o.c[a]-o.e[a]);mx[a]=Math.max(mx[a],o.c[a]+o.e[a]);}
+    gl.uniform3fv(pr.u('uOB0'),mn);gl.uniform3fv(pr.u('uOB1'),mx);
+    gl.uniform4fv(pr.u('uSP'),f(spheres.map(s=>[...s.c,s.r])));gl.uniform4fv(pr.u('uSA'),f(spheres.map(s=>[...s.alb,s.rough])));gl.uniform4fv(pr.u('uSE'),f(spheres.map(s=>[...s.em,s.f0])));
+  }
+  gl.bindVertexArray(gl.createVertexArray());
+  ready=true;
+}
+let W=0,H=0,LW=0,LH=0,acc=[null,null],hdr=null,bl=[null,null],bl2=[null,null],cur=0,reset=true;
+const LEVELS=[[.5,.5],[.7,.5],[.85,.5],[1,.5],[1,.67],[1,1]];let qi=3,qCap=3;
+function resize(){
+  const dpr=Math.min(window.devicePixelRatio||1,1.5);let w=Math.floor(innerWidth*dpr),h=Math.floor(innerHeight*dpr);
+  const k=Math.min(1,1920/w,1200/h);w=Math.max(16,Math.floor(w*k));h=Math.max(16,Math.floor(h*k));
+  const dbg=/res=(\d+)/.exec(location.search);if(dbg){w=+dbg[1];h=Math.round(w*.5625);}
+  w=Math.max(16,Math.floor(w*LEVELS[qi][0]));h=Math.max(16,Math.floor(h*LEVELS[qi][0]));cv.width=w;cv.height=h;W=w;H=h;LW=Math.max(8,Math.floor(w*LEVELS[qi][1]));LH=Math.max(8,Math.floor(h*LEVELS[qi][1]));
+  for(const r of[...acc,hdr,...bl,...bl2])if(r)r.del();
+  acc=[rt(LW,LH,2),rt(LW,LH,2)];hdr=rt(W,H,1);
+  const bw=Math.max(4,W>>2),bh=Math.max(4,H>>2);bl=[rt(bw,bh,1),rt(bw,bh,1)];bl2=[rt(Math.max(2,bw>>2),Math.max(2,bh>>2),1),rt(Math.max(2,bw>>2),Math.max(2,bh>>2),1)];
+  reset=true;
+}
+function bindTex(unit,t){gl.activeTexture(gl.TEXTURE0+unit);gl.bindTexture(gl.TEXTURE_2D,t);}
+function pass(pr,target,w,h){gl.bindFramebuffer(gl.FRAMEBUFFER,target);gl.viewport(0,0,w,h);gl.useProgram(pr.p);}
+const draw=()=>gl.drawArrays(gl.TRIANGLES,0,3);
+
+/* =====================================================================
+   PLAYER, INPUT, ZONES
+   ===================================================================== */
+const cam={x:0,y:1.65,z:1.6,yaw:0,pitch:.12};let prev=null;
+const keys={};let started=false,ended=false,showMap=true;
+const SPAWN=[[0,1.6,0,.12],[-4.2,20.5,-Math.PI/2,0],[4.2,20.5,Math.PI/2,0],[-4.2,34.5,-Math.PI/2,0],[4.2,34.5,Math.PI/2,0],[0,45,0,.05]];
+function tp(x,z,yaw,pitch){cam.x=x;cam.z=z;cam.yaw=yaw;cam.pitch=pitch||0;reset=true;}
+window.tp=tp;window.cam=cam;window.step=()=>frame(performance.now());
+addEventListener('keydown',e=>{keys[e.code]=true;
+  if(e.code.startsWith('Digit')){const i=+e.code.slice(5)-1;if(SPAWN[i]){tp(...SPAWN[i]);if(ended)restart(false);}}
+  if(e.code==='KeyM'){showMap=!showMap;document.getElementById('map').style.display=showMap?'':'none';}
+  if(e.code==='BracketLeft'&&qi>0){qi--;autoQ=false;resize();} if(e.code==='BracketRight'&&qi<LEVELS.length-1){qi++;autoQ=false;resize();}
+  if(e.code==='KeyR')restart(true);
+  if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space'].includes(e.code))e.preventDefault();});
+addEventListener('keyup',e=>{keys[e.code]=false;});
+addEventListener('blur',()=>{for(const k in keys)keys[k]=false;});
+let dragging=false;
+cv.addEventListener('mousedown',()=>{if(started&&!ended){if(document.pointerLockElement!==cv&&cv.requestPointerLock){try{const r=cv.requestPointerLock();if(r&&r.catch)r.catch(()=>{});}catch(e){}}dragging=true;}});
+addEventListener('mouseup',()=>{dragging=false;});
+addEventListener('mousemove',e=>{if(!started)return;const lock=document.pointerLockElement===cv;if(!lock&&!dragging)return;
+  cam.yaw+=e.movementX*.0022;cam.pitch=Math.max(-1.3,Math.min(1.3,cam.pitch-e.movementY*.0022));});
+document.addEventListener('pointerlockchange',()=>{document.getElementById('hint').style.display=(started&&!ended&&document.pointerLockElement!==cv)?'block':'none';});
+function collide(p){const R=.36;
+  for(let it=0;it<3;it++)for(const c of cols){const nx=Math.max(c[0],Math.min(p.x,c[2])),nz=Math.max(c[1],Math.min(p.z,c[3]));const dx=p.x-nx,dz=p.z-nz,d2=dx*dx+dz*dz;
+    if(d2<R*R){if(d2>1e-9){const d=Math.sqrt(d2);p.x=nx+dx/d*R;p.z=nz+dz/d*R;}
+      else{const l=p.x-c[0],r=c[2]-p.x,b=p.z-c[1],f=c[3]-p.z,m=Math.min(l,r,b,f);if(m===l)p.x=c[0]-R;else if(m===r)p.x=c[2]+R;else if(m===b)p.z=c[1]-R;else p.z=c[3]+R;}}}
+  p.z=Math.min(p.z,66.5);}
+function zoneOf(x,z){if(z>=58.3)return'exit';if(z>=43.9)return'r5';if(z<14.3)return'ent';if(x<-2.2)return z<27.5?'r1':'r3';if(x>2.2)return z<27.5?'r2':'r4';return'cor';}
+const ZN={ent:'ENTRANCE · THE MUSEUM OF LOST FREEDOMS · 2080',cor:'CENTRAL PASSAGE',r1:'01 — RIGHT TO ASPIRATION',r2:'02 — RIGHT TO PRIVACY',r3:'03 — RIGHT TO BELONG',r4:'04 — RIGHT TO DEFINE ME',r5:'05 — UNAUTHORIZED · PRESSURE TO RESIST',exit:''};
+const ZC={ent:'#35e0ff',cor:'#9fb0ba',r1:'#ff4fa3',r2:'#35e0ff',r3:'#ffb347',r4:'#a98bff',r5:'#ff3b30',exit:'#fff'};
+let zone='',zoneT=0;
+const $=id=>document.getElementById(id);
+function setZone(z){if(z===zone)return;const old=zone;zone=z;const el=$('zone');el.textContent=ZN[z];el.style.color=ZC[z];el.style.opacity=ZN[z]?1:0;zoneT=performance.now();audioZone(z,old);}
+function updateCaption(){
+  let best=null,bd=1e9;const fx=Math.sin(cam.yaw),fz=Math.cos(cam.yaw);
+  if(started&&!ended)for(const c of caps){const dx=c.x-cam.x,dz=c.z-cam.z,d=Math.hypot(dx,dz);if(d<c.r&&(dx*fx+dz*fz)/(d+.001)>.35&&d/c.r<bd){bd=d/c.r;best=c;}}
+  const el=$('cap');if(best){if(el._c!==best){el._c=best;el.children[0].textContent=best.title;el.children[1].textContent=best.text;el.style.borderLeftColor=ZC[zone]||'#35e0ff';el.children[0].style.color=ZC[zone]||'#35e0ff';}el.style.opacity=1;}else el.style.opacity=0;
+}
+const mapc=$('map').getContext('2d');
+function drawMap(){
+  const c=mapc,sx=x=>75+x*4.2,sz=z=>8+z*3.45;c.clearRect(0,0,150,250);
+  const R=[['ent',-8,0,8,14,'ENTRANCE'],['cor',-2,14,2,44,''],['r1',-14.5,15,-2.5,26,'01'],['r2',2.5,15,14.5,26,'02'],['r3',-14.5,29,-2.5,40,'03'],['r4',2.5,29,14.5,40,'04'],['r5',-9,44,9,58,'05'],['exit',-1.4,58.5,1.4,66,'']];
+  c.font='9px Consolas,monospace';c.textAlign='center';
+  for(const r of R){c.fillStyle=r[0]===zone?ZC[r[0]]+'55':'#1b2227';c.strokeStyle=r[0]==='exit'?'#fff':ZC[r[0]];c.lineWidth=1;const x=sx(r[1]),y=sz(r[2]),w=sx(r[3])-x,h=sz(r[4])-y;
+    if(r[0]==='exit')c.fillStyle='#ddd';c.fillRect(x,y,w,h);c.strokeRect(x+.5,y+.5,w-1,h-1);if(r[5]){c.fillStyle='#cfd6db';c.fillText(r[5],x+w/2,y+h/2+3);}}
+  c.fillStyle='#fff';c.fillText('EXIT',75,246);
+  c.save();c.translate(sx(cam.x),sz(cam.z));c.rotate(-cam.yaw);c.fillStyle='#fff';c.beginPath();c.moveTo(0,6);c.lineTo(-4,-4);c.lineTo(4,-4);c.fill();c.restore();
+}
+
+/* =====================================================================
+   AUDIO  (all synthesized; no files)
+   ===================================================================== */
+let AC=null,zg={},noiseBuf=null,subTimers=[];
+function initAudio(){
+  try{AC=new (window.AudioContext||window.webkitAudioContext)();}catch(e){return;}
+  const master=AC.createGain();master.gain.value=.7;master.connect(AC.destination);
+  for(const z of['hum','r1','r2','r3','r4','r5']){zg[z]=AC.createGain();zg[z].gain.value=0;zg[z].connect(master);}
+  [[55,'sawtooth',.22],[55.7,'sawtooth',.22],[110.4,'sine',.1],[164.2,'sine',.03]].forEach(([f,ty,v])=>{const o=AC.createOscillator();o.type=ty;o.frequency.value=f;const lp=AC.createBiquadFilter();lp.type='lowpass';lp.frequency.value=170;const g=AC.createGain();g.gain.value=v;o.connect(lp);lp.connect(g);g.connect(zg.hum);o.start();});
+  noiseBuf=AC.createBuffer(1,AC.sampleRate*2,AC.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
+  setInterval(sched,60);
+}
+function tone(dest,t,f,dur,v,type,f2){const o=AC.createOscillator(),g=AC.createGain();o.type=type||'sine';o.frequency.setValueAtTime(f,t);if(f2)o.frequency.exponentialRampToValueAtTime(f2,t+dur);
+  g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.004);g.gain.exponentialRampToValueAtTime(.0008,t+dur);o.connect(g);g.connect(dest);o.start(t);o.stop(t+dur+.02);}
+function noise(dest,t,dur,v,freq,q,type){const s=AC.createBufferSource();s.buffer=noiseBuf;s.loop=true;const f=AC.createBiquadFilter();f.type=type||'bandpass';f.frequency.value=freq;f.Q.value=q||1;const g=AC.createGain();
+  g.gain.setValueAtTime(v,t);g.gain.exponentialRampToValueAtTime(.0008,t+dur);s.connect(f);f.connect(g);g.connect(dest);s.start(t,Math.random());s.stop(t+dur+.02);}
+let nTick=0,nBeep=0,nStep=0,stepI=0;
+function sched(){
+  if(!AC)return;const now=AC.currentTime,ahead=now+.25;
+  if(zone==='r1'){if(nTick<now)nTick=now+.05;while(nTick<ahead){noise(zg.r1,nTick,.03,.5,(Math.round(nTick)%2)?3200:2500,6);nTick+=1;}}
+  if(zone==='r2'){if(nBeep<now)nBeep=now+.3;while(nBeep<ahead){const f=[1318,1568,1760,2093][Math.floor(Math.random()*4)];tone(zg.r2,nBeep,f,.12,.16);tone(zg.r2,nBeep+.13,f*1.335,.16,.16);if(Math.random()<.35)tone(zg.r2,nBeep+.5,880,.07,.1,'square');nBeep+=.9+Math.random()*1.5;}}
+  if(zone==='r3'){if(nStep<now){nStep=now+.05;stepI=0;}const st=60/104/4;
+    while(nStep<ahead){const i=stepI%16;
+      if([0,6,8,11].includes(i))tone(zg.r3,nStep,120,.22,.7,'sine',44);
+      if([4,12].includes(i))noise(zg.r3,nStep,.11,.35,1700,1.2);
+      if([2,3,7,10,14,15].includes(i))tone(zg.r3,nStep,[196,262,220,294,262,196][[2,3,7,10,14,15].indexOf(i)],.16,.3,'triangle');
+      if(i%2===0)noise(zg.r3,nStep,.03,.1,7000,2,'highpass');
+      nStep+=st;stepI++;}}
+}
+function ramp(g,v,tc){if(AC)g.gain.setTargetAtTime(v,AC.currentTime,tc||.5);}
+function speak(text,pitch,rate,vol,voiceHint){if(!('speechSynthesis' in window))return;try{const u=new SpeechSynthesisUtterance(text);u.pitch=pitch;u.rate=rate;u.volume=vol==null?1:vol;u.lang='en-US';
+  const vs=speechSynthesis.getVoices().filter(v=>/^en/i.test(v.lang));if(vs.length){const m=voiceHint?vs.find(v=>voiceHint.test(v.name)):null;u.voice=m||vs[0];}speechSynthesis.speak(u);}catch(e){}}
+function sub(who,text,color,ms){const el=$('sub');el.innerHTML='';const i=document.createElement('i');i.textContent=who;i.style.color=color;el.appendChild(i);el.appendChild(document.createTextNode(text));el.style.opacity=1;
+  clearTimeout(el._t);el._t=setTimeout(()=>{el.style.opacity=0;},ms||4000);}
+function clearSeq(){subTimers.forEach(clearTimeout);subTimers=[];if('speechSynthesis' in window)speechSynthesis.cancel();$('sub').style.opacity=0;}
+const at=(ms,f)=>subTimers.push(setTimeout(f,ms));
+const FEM=/zira|aria|jenny|female|samantha|susan|hazel|google us english/i,MALE=/david|mark|guy|male|daniel|george/i;
+let r5played=false;
+function audioZone(z,old){
+  if(!AC)return;clearSeq();
+  ramp(zg.hum,{ent:.55,cor:.42,r1:.16,r2:.2,r3:.12,r4:.22,r5:.3,exit:0}[z]);
+  for(const k of['r1','r2','r3','r4','r5'])ramp(zg[k],k===z?1:0,.35);
+  if(z==='r4'){const loop=()=>{if(zone!=='r4')return;speak('Citizen. F. 2. 2. 9. 1. 0. 4. 1. 7. Identity. Standardized.',.1,.75,.9,MALE);sub('CIVIC AI','“Citizen F-2291-0417. Identity: standardized.”','#a98bff',7000);at(11000,loop);};at(900,loop);}
+  if(z==='r5'&&!r5played){r5played=true;
+    at(1200,()=>{speak('Your ambitions have been assigned. Your identity has been standardized. These measures are necessary for your protection.',.1,.8,1,MALE);sub('CIVIC AI','“Your ambitions have been assigned. Your identity has been standardized. These measures are necessary for your protection.”','#ff3b30',9000);});
+    at(9800,()=>{if(AC){const t=AC.currentTime;const s=AC.createBufferSource();s.buffer=noiseBuf;s.loop=true;const g=AC.createGain();g.gain.setValueAtTime(.0001,t);g.gain.linearRampToValueAtTime(.3,t+.8);g.gain.linearRampToValueAtTime(.0001,t+3);s.connect(g);g.connect(zg.r5);s.start(t);s.stop(t+3.1);}sub('','[ the voice dissolves into static ]','#888',2800);});
+    const L=[['WOMAN 1','My ambitions are mine to pursue.','#ff6fb5',1.25],['WOMAN 2','My heritage is mine to celebrate.','#ffb347',1.0],['WOMAN 3','My private life is mine to protect.','#7fe6ff',1.45],['WOMAN 4','My identity is mine to define.','#c9b3ff',1.15]];
+    L.forEach((l,i)=>at(13200+i*3400,()=>{speak(l[1],l[3],.92,1,FEM);sub(l[0],'“'+l[1]+'”',l[2],3200);}));
+    at(13200+4*3400+300,()=>{speak('These were never privileges. They were our rights.',1.2,.88,1,FEM);sub('ALL VOICES TOGETHER','“These were never privileges. They were our rights.”','#fff',6500);});
+  }
+}
+
+/* =====================================================================
+   MAIN LOOP
+   ===================================================================== */
+let last=0,frameN=0,still=0,fpsT=0,fpsN=0,fps=60,autoQ=true,slow=0,fast=0,sync=null,syncT=0,gpuMs=16,busy=0;
+function basis(c){const cy=Math.cos(c.yaw),sy=Math.sin(c.yaw),cp=Math.cos(c.pitch),sp_=Math.sin(c.pitch);
+  return{pos:[c.x,c.y,c.z],fwd:[sy*cp,sp_,cy*cp],right:[cy,0,-sy],up:[-sy*sp_,cp,-cy*sp_]};}
+function setCam(pr,b){gl.uniform3fv(pr.u('uPos'),b.pos);gl.uniform3fv(pr.u('uRight'),b.right);gl.uniform3fv(pr.u('uUp'),b.up);gl.uniform3fv(pr.u('uFwd'),b.fwd);
+  gl.uniform1f(pr.u('uTan'),Math.tan(31*Math.PI/180));gl.uniform1f(pr.u('uAspect'),W/H);}
+function restart(toStart){ended=false;$('end').classList.remove('on');r5played=false;if(toStart)tp(0,1.6,0,.12);}
+const PAUSED=/paused/.test(location.search);
+function frame(now){
+  if(!PAUSED)requestAnimationFrame(frame);if(!ready)return;
+  const dt=Math.min(.05,(now-last)/1000||.016);last=now;
+  if(started&&!ended){
+    const sp_=(keys.ShiftLeft||keys.ShiftRight)?6.2:3.1;let f=0,s=0;
+    if(keys.KeyW||keys.ArrowUp)f+=1;if(keys.KeyS||keys.ArrowDown)f-=1;if(keys.KeyD)s+=1;if(keys.KeyA)s-=1;
+    if(keys.ArrowLeft)cam.yaw-=1.9*dt;if(keys.ArrowRight)cam.yaw+=1.9*dt;
+    if(f||s){const l=Math.hypot(f,s),sy=Math.sin(cam.yaw),cy=Math.cos(cam.yaw);cam.x+=(sy*f+cy*s)/l*sp_*dt;cam.z+=(cy*f-sy*s)/l*sp_*dt;collide(cam);}
+  }
+  setZone(zoneOf(cam.x,cam.z));
+  if(now-zoneT>4500&&zone!=='ent')$('zone').style.opacity=.35;
+  const white=Math.max(0,Math.min(1,(cam.z-59.5)/5));
+  if(cam.z>64.2&&!ended){ended=true;$('end').classList.add('on');if(document.exitPointerLock)document.exitPointerLock();clearSeq();}
+  if(AC&&zone==='exit')ramp(zg.hum,0,.3);
+  if(sync){const st=gl.clientWaitSync(sync,0,0);
+    if(st===gl.TIMEOUT_EXPIRED){busy++;return;}
+    gpuMs=gpuMs*.85+(now-syncT)*.15;gl.deleteSync(sync);sync=null;}
+  if(gl.isContextLost())return;
+  const b=basis(cam);const moved=!prev||Math.abs(prev.pos[0]-b.pos[0])+Math.abs(prev.pos[2]-b.pos[2])+Math.abs(prev.fwd[0]-b.fwd[0])+Math.abs(prev.fwd[1]-b.fwd[1])+Math.abs(prev.fwd[2]-b.fwd[2])>1e-5;
+  still=moved?0:still+1;const pb=prev||b;
+  // 1. path trace (low res, temporally accumulated)
+  const dst=acc[cur],src=acc[1-cur];
+  pass(P.pt,dst.fb,LW,LH);bindTex(0,texBox);bindTex(1,texBvh);bindTex(2,texAtlas);bindTex(3,src.tex[0]);bindTex(4,src.tex[1]);
+  gl.uniform1i(P.pt.u('uHA'),3);gl.uniform1i(P.pt.u('uHB'),4);gl.uniform2f(P.pt.u('uRes'),LW,LH);gl.uniform1i(P.pt.u('uFrame'),frameN);
+  gl.uniform1f(P.pt.u('uMaxN'),still>2?600:36);gl.uniform1f(P.pt.u('uSpecMin'),still>2?0:.09);gl.uniform1f(P.pt.u('uReset'),reset?1:0);gl.uniform1f(P.pt.u('uFog'),.0045);
+  gl.uniform1f(P.pt.u('uTime'),now/1000);setCam(P.pt,b);
+  gl.uniform3fv(P.pt.u('uPPos'),pb.pos);gl.uniform3fv(P.pt.u('uPRight'),pb.right);gl.uniform3fv(P.pt.u('uPUp'),pb.up);gl.uniform3fv(P.pt.u('uPFwd'),pb.fwd);
+  draw();
+  // 2. full-resolution resolve: sharp albedo / text / emissive x upsampled lighting
+  pass(P.disp,hdr.fb,W,H);bindTex(3,dst.tex[0]);bindTex(4,dst.tex[1]);
+  gl.uniform1i(P.disp.u('uA'),3);gl.uniform1i(P.disp.u('uB'),4);gl.uniform2f(P.disp.u('uRes'),W,H);gl.uniform2f(P.disp.u('uLRes'),LW,LH);gl.uniform1f(P.disp.u('uTime'),now/1000);setCam(P.disp,b);
+  draw();
+  // 3. bloom
+  pass(P.down,bl[0].fb,bl[0].w,bl[0].h);bindTex(0,hdr.tex[0]);gl.uniform1i(P.down.u('uT'),0);gl.uniform2f(P.down.u('uPx'),1/bl[0].w,1/bl[0].h);gl.uniform1f(P.down.u('uThr'),1);draw();
+  const blur=(pair,k)=>{pass(P.blur,pair[1].fb,pair[1].w,pair[1].h);bindTex(0,pair[0].tex[0]);gl.uniform1i(P.blur.u('uT'),0);gl.uniform2f(P.blur.u('uDir'),k/pair[0].w,0);draw();
+    pass(P.blur,pair[0].fb,pair[0].w,pair[0].h);bindTex(0,pair[1].tex[0]);gl.uniform2f(P.blur.u('uDir'),0,k/pair[0].h);draw();};
+  blur(bl,1.3);
+  pass(P.down,bl2[0].fb,bl2[0].w,bl2[0].h);bindTex(0,bl[0].tex[0]);gl.uniform2f(P.down.u('uPx'),1/bl2[0].w,1/bl2[0].h);gl.uniform1f(P.down.u('uThr'),0);draw();
+  blur(bl2,1.5);blur(bl2,2.5);
+  // 4. composite
+  pass(P.comp,null,W,H);bindTex(0,hdr.tex[0]);bindTex(5,bl[0].tex[0]);bindTex(6,bl2[0].tex[0]);
+  gl.uniform1i(P.comp.u('uT'),0);gl.uniform1i(P.comp.u('uBl'),5);gl.uniform1i(P.comp.u('uBl2'),6);gl.uniform2f(P.comp.u('uRes'),W,H);
+  gl.uniform1f(P.comp.u('uExp'),1.35);gl.uniform1f(P.comp.u('uWhite'),white);gl.uniform1f(P.comp.u('uTime'),now/1000);draw();
+  if(window.__cap){const f=window.__cap;window.__cap=null;f();}
+  sync=gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE,0);gl.flush();syncT=now;
+  prev=b;cur=1-cur;reset=false;frameN++;
+  // hud + adaptive quality
+  updateCaption();if(showMap&&frameN%3===0)drawMap();
+  fpsN++;if(now-fpsT>700){fps=fpsN*1000/(now-fpsT);fpsN=0;fpsT=now;
+    $('stat').textContent='RAY TRACED · '+LW+'×'+LH+' → '+W+'×'+H+' · '+fps.toFixed(0)+' FPS · GPU '+gpuMs.toFixed(0)+' ms · Q'+qi+' · [ ] quality';
+    if(autoQ&&frameN>3){ // adapt resolution to what this GPU can sustain
+      slow=gpuMs>30?slow+1:0;fast=gpuMs<19.5?fast+1:0;
+      if(slow>=2&&qi>0){qCap=qi-1;qi--;slow=fast=0;resize();}
+      else if(fast>=3&&qi<qCap){qi++;slow=fast=0;resize();}}}
+}
+addEventListener('resize',()=>{if(ready)resize();});
+cv.addEventListener('webglcontextlost',e=>{e.preventDefault();ready=false;$('start').style.display='flex';msg.textContent='The graphics driver reset the 3D context. Reload the page (F5) to continue.';});
+$('go').addEventListener('click',()=>{started=true;$('start').style.display='none';initAudio();zone='';setZone(zoneOf(cam.x,cam.z));
+  if(cv.requestPointerLock){try{const r=cv.requestPointerLock();if(r&&r.catch)r.catch(()=>{});}catch(e){}}});
+$('again').addEventListener('click',()=>restart(true));
+if(!/noinit/.test(location.search))try{initGL();resize();requestAnimationFrame(frame);}catch(e){console.error(e);if(!msg.textContent)msg.textContent=String(e.message||e);}
+</script>
+</body>
+</html>
