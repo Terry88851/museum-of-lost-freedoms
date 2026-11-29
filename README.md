@@ -2,7 +2,7 @@
 
 A walk-through, first-person, ray-traced exhibition that runs in the browser.
 
-Set in a dystopian 2080 in which gender stereotypes, racial discrimination and technological abuse have become law, the museum has four galleries (Right to Aspiration, Right to Privacy, Right to Belong, Right to Define ME), a fifth, vandalised gallery (RESIST), and an exit into white light.
+Set in a dystopian 2080 in which gender stereotypes, racial discrimination and technological abuse have become law. Dark stone, brass lettering and warm light lead through four galleries (The Right to Aspire, The Right to Privacy, The Right to Belong, The Right to Define Me), a fifth, vandalised gallery (Pressure to Resist), and an exit into daylight.
 
 ![Preview](preview.jpg)
 
